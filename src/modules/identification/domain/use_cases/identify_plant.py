@@ -1,14 +1,20 @@
+import asyncio
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from src.modules.catalog import ISpeciesRegistry
+import structlog
+
+from src.modules.catalog import ISpeciesRegistry, PlantSpecies
 from src.modules.identification.domain.entities.identification import Identification
 from src.modules.identification.domain.events import PlantIdentifiedEvent
 from src.modules.identification.domain.exceptions import (
     LowConfidenceError,
     NotAPlantError,
 )
-from src.modules.identification.domain.ports.plant_identifier import IPlantIdentifier
+from src.modules.identification.domain.ports.plant_identifier import (
+    IdentificationResult,
+    IPlantIdentifier,
+)
 from src.modules.identification.domain.ports.unit_of_work import (
     IIdentificationUnitOfWork,
 )
@@ -16,7 +22,7 @@ from src.modules.identification.domain.value_objects.confidence_score import (
     ConfidenceScore,
 )
 from src.modules.identification.domain.value_objects.ids import IdentificationId
-from src.modules.identity import IUserDirectory, TermsNotAcceptedError
+from src.modules.identity import IUserDirectory, TermsNotAcceptedError, UserLocation
 from src.modules.quota import (
     DailyQuotaExceededError,
     FeatureCost,
@@ -39,6 +45,8 @@ from src.shared.domain import (
     UserId,
     UserNotFoundError,
 )
+
+log = structlog.stdlib.get_logger()
 
 
 @dataclass(frozen=True)
@@ -110,19 +118,64 @@ class IdentifyPlantUseCase:
         region = await self.users.region_of(dto.user_id)
         await self.users.ensure_accepted_terms(dto.user_id)
         await self.wallet.ensure_can_identify(dto.user_id, now)
-        await self.budget.take(now)
 
-        # 2. Serviços externos, só com a foto já sem metadados (GPS, aparelho, data)
+        # 2. Só a foto já sem metadados (GPS, aparelho, data) sai daqui. Uma foto ilegível para no
+        # sanitizer, antes de gastar token ou o teto diário do serviço
         image_bytes = self.sanitizer.sanitize(dto.image_bytes)
-        result = await self.plant_identifier.identify(
-            image_bytes=image_bytes,
-            latitude=dto.latitude,
-            longitude=dto.longitude,
+
+        # 3. The token is reserved before the paid call, under the row lock: two simultaneous
+        # requests cannot both spend the last one
+        async with self.uow as uow:
+            await self.wallet.charge(dto.user_id, FeatureCost.IDENTIFY, now)
+            await uow.commit()
+
+        try:
+            await self.budget.take(now)
+            result = await self.plant_identifier.identify(
+                image_bytes=image_bytes,
+                latitude=dto.latitude,
+                longitude=dto.longitude,
+            )
+        except (InvalidImageError, NotAPlantError):
+            # The provider answered (and billed): the token stays spent, or a user could spend the
+            # service's daily limit for free with photos that are not plants
+            raise
+        except Exception:
+            await self._refund(dto.user_id, now)
+            raise
+        if result.confidence.is_rejected():
+            raise LowConfidenceError(confidence=result.confidence.value)  # paid answer as well
+
+        # 4. Nothing delivered if storing fails: the token goes back
+        try:
+            identification, species, user_image_key = await self._record(dto, result, image_bytes, region, now)
+        except Exception:
+            await self._refund(dto.user_id, now)
+            raise
+
+        await self.publisher.publish(PlantIdentifiedEvent.create(
+            user_id=dto.user_id,
+            species_id=species.id,
+            is_first_plant=False,
+        ))
+
+        return IdentifyPlantOutput(
+            identification_id=identification.id,
+            scientific_name=species.scientific_name,
+            confidence=result.confidence,
+            image_url=await self.storage.signed_url(user_image_key),
+            needs_human_review=result.confidence.requires_human_review(),
         )
 
-        if result.confidence.is_rejected():
-            raise LowConfidenceError(confidence=result.confidence.value)
-
+    async def _record(
+        self,
+        dto: IdentifyPlantInputDTO,
+        result: IdentificationResult,
+        image_bytes: bytes,
+        region: UserLocation,
+        now: datetime,
+    ) -> tuple[Identification, PlantSpecies, str]:
+        """Stores the photos and writes species, training sample and identification in one transaction."""
         user_image_key = await self.storage.upload_identification_image(
             image_bytes=image_bytes,
             scientific_name=result.scientific_name,
@@ -134,15 +187,17 @@ class IdentifyPlantUseCase:
             scientific_name=result.scientific_name,
         )
 
-        rehosted = [
-            (await self.storage.download_and_rehost(
-                external_url=similar.url,
-                scientific_name=result.scientific_name,
-            ), similar.source)
+        # Referências em paralelo; a que falhar fica de fora (é acessória, a resposta já foi paga)
+        keys = await asyncio.gather(*(
+            self.storage.download_and_rehost(external_url=similar.url, scientific_name=result.scientific_name)
             for similar in result.similar_images
+        ))
+        rehosted = [
+            (key, similar.source)
+            for key, similar in zip(keys, result.similar_images, strict=True)
+            if key is not None
         ]
 
-        # 3. Escrita numa transação só (o token é cobrado sobre o saldo travado nela)
         async with self.uow as uow:
             await self.catalog.add_reference_images(result.scientific_name, rehosted, at=now)
             species = await self.catalog.register_identified(
@@ -181,20 +236,14 @@ class IdentifyPlantUseCase:
                 image_key=user_image_key,
                 created_at=now,
             ))
-
-            await self.wallet.charge(dto.user_id, FeatureCost.IDENTIFY, now)
             await uow.commit()
+        return identification, species, user_image_key
 
-        await self.publisher.publish(PlantIdentifiedEvent.create(
-            user_id=dto.user_id,
-            species_id=species.id,
-            is_first_plant=False,
-        ))
-
-        return IdentifyPlantOutput(
-            identification_id=identification.id,
-            scientific_name=species.scientific_name,
-            confidence=result.confidence,
-            image_url=await self.storage.signed_url(user_image_key),
-            needs_human_review=result.confidence.requires_human_review(),
-        )
+    async def _refund(self, user_id: UserId, charged_at: datetime) -> None:
+        """Gives the reserved token back; a failure here is logged, never hides the original error."""
+        try:
+            async with self.uow as uow:
+                await self.wallet.refund(user_id, FeatureCost.IDENTIFY, charged_at)
+                await uow.commit()
+        except Exception as exc:
+            log.error("quota.refund_failed", user_id=str(user_id), error=type(exc).__name__)

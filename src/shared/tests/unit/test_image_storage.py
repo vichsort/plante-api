@@ -1,4 +1,7 @@
 """The storage backends: keys in, signed links out, and the local links only open what they signed."""
+import asyncio
+import socket
+from collections.abc import AsyncIterator
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
@@ -127,6 +130,43 @@ async def test_local_delete_takes_only_the_users_photos(tmp_path: Path) -> None:
     assert deleted == 2
     assert (tmp_path / others).is_file() and (tmp_path / training).is_file()
     assert await storage.delete_user_images(user) == 0  # nothing left, no error
+
+
+@pytest.fixture
+async def not_found_url() -> AsyncIterator[str]:
+    """A local server that answers 404 to everything, like a provider's expired image link."""
+    async def answer(_: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        writer.write(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        await writer.drain()
+        writer.close()
+
+    server = await asyncio.start_server(answer, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    async with server:
+        yield f"http://127.0.0.1:{port}/ref.jpg"
+
+
+def _closed_port_url() -> str:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    return f"http://127.0.0.1:{port}/ref.jpg"
+
+
+@pytest.mark.parametrize("failure", ["not_found", "unreachable"])
+async def test_reference_that_fails_to_download_gives_no_key_and_stores_nothing(
+    tmp_path: Path, not_found_url: str, failure: str,
+) -> None:
+    # Arrange: the image is an extra of a paid answer, so a broken link must not become a 500
+    storage = _local(tmp_path)
+    url = not_found_url if failure == "not_found" else _closed_port_url()
+
+    # Act
+    key = await storage.download_and_rehost(url, "Monstera deliciosa")
+
+    # Assert
+    assert key is None
+    assert list(tmp_path.rglob("*.jpg")) == []
 
 
 async def test_s3_link_is_presigned_for_the_configured_endpoint() -> None:

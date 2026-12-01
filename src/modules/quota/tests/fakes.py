@@ -29,6 +29,7 @@ class FakeTokenWallet(ITokenWallet):
     """
     used_today: int = 0
     charges: list[tuple[UserId, FeatureCost]] = field(default_factory=list)
+    refunds: list[tuple[UserId, FeatureCost]] = field(default_factory=list)
 
     def _quota(self, user_id: UserId, now: datetime) -> Quota:
         return Quota(user_id, QuotaLevel.STANDARD, tokens_used_today=self.used_today, tokens_day=now.date())
@@ -43,12 +44,18 @@ class FakeTokenWallet(ITokenWallet):
         return POLICY.can_enrich_diagnosis(self._quota(user_id, now), now, now.date())
 
     async def charge(self, user_id: UserId, cost: FeatureCost, now: datetime) -> None:
+        POLICY.enforce_can_spend(self._quota(user_id, now), cost, now, now.date())
         self.used_today += cost.value
         self.charges.append((user_id, cost))
 
+    async def refund(self, user_id: UserId, cost: FeatureCost, charged_at: datetime) -> None:
+        self.used_today -= cost.value
+        self.refunds.append((user_id, cost))
+
     @property
     def charged(self) -> int:
-        return sum(cost.value for _, cost in self.charges)
+        """What stays spent: charges minus refunds."""
+        return sum(cost.value for _, cost in self.charges) - sum(cost.value for _, cost in self.refunds)
 
 
 @dataclass

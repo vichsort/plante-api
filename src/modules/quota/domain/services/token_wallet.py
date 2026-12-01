@@ -15,9 +15,12 @@ class ITokenWallet(ABC):
     A cota diária de tokens, para quem consome IA. Ela protege os créditos dos provedores, então é
     regra de verdade. O uso esperado:
 
-    1. conferir o saldo (`ensure_can_*`) **antes** das chamadas caras;
-    2. chamar os provedores fora da transação;
-    3. cobrar (`charge`) **dentro da transação de quem chama**, junto com o que foi entregue.
+    1. conferir o saldo (`ensure_can_*`) antes de tudo: barato, sem trava, recusa cedo;
+    2. **reservar** com `charge`, numa transação curta de quem chama, **antes** da chamada paga: o
+       saldo é conferido de novo com a linha travada, então duas requisições simultâneas nunca
+       gastam o mesmo último token;
+    3. chamar os provedores fora da transação;
+    4. se a entrega falhar sem culpa do usuário (provedor fora, armazenamento), `refund`.
     """
 
     @abstractmethod
@@ -37,7 +40,15 @@ class ITokenWallet(ABC):
 
     @abstractmethod
     async def charge(self, user_id: UserId, cost: FeatureCost, now: datetime) -> None:
-        """Cobra na transação de quem chama. Lança `UserNotFoundError` se o usuário não tem conta."""
+        """
+        Confere e cobra com a linha travada, na transação de quem chama. Lança
+        `DailyQuotaExceededError` se não couber e `UserNotFoundError` se o usuário não tem conta.
+        """
+        ...
+
+    @abstractmethod
+    async def refund(self, user_id: UserId, cost: FeatureCost, charged_at: datetime) -> None:
+        """Devolve uma cobrança de `charged_at` (só no mesmo dia local), na transação de quem chama."""
         ...
 
 
@@ -61,8 +72,19 @@ class TokenWallet(ITokenWallet):
             # Service não faz commit: fora de uma transação de quem chama, a cobrança se perderia
             if not uow.joined:
                 raise RuntimeError("TokenWallet.charge must be called inside the caller's unit of work.")
+            today = self.calendar.date_of(now)
             quota = await uow.quotas.lock(user_id)
-            quota.consume_tokens(cost, self.calendar.date_of(now))
+            # Again under the lock: the check before the lock may be stale by now
+            self.policy.enforce_can_spend(quota, cost, now, today)
+            quota.consume_tokens(cost, today)
+            await uow.quotas.save(quota)
+
+    async def refund(self, user_id: UserId, cost: FeatureCost, charged_at: datetime) -> None:
+        async with self.uow as uow:
+            if not uow.joined:
+                raise RuntimeError("TokenWallet.refund must be called inside the caller's unit of work.")
+            quota = await uow.quotas.lock(user_id)
+            quota.refund_tokens(cost, self.calendar.date_of(charged_at))
             await uow.quotas.save(quota)
 
     async def _current(self, user_id: UserId) -> Quota:

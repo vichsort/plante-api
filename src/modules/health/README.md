@@ -37,6 +37,8 @@ A composição monta o módulo por:
   - **Gemini complementar:** só quando a probabilidade de saúde do Kindwise fica abaixo de **0,5** e
     o saldo cobre o token extra (`can_enrich_diagnosis`). Se o Gemini falhar, o diagnóstico sai só
     com o Kindwise (log `diagnose.enrichment_unavailable`). O limiar é regra de saúde, não de plano.
+    Both tokens are reserved before their calls (quota README): the extra one is refunded if
+    Gemini fails, and if another request spent it meanwhile the diagnosis is Kindwise only.
   - A vitalidade vem do Gemini, se houve complemento; senão, é a probabilidade de saúde do
     Kindwise. A severidade sai da vitalidade: ≥ 0,85 `healthy`; ≥ 0,65 `low`; ≥ 0,45 `moderate`;
     ≥ 0,25 `high`; abaixo, `critical`. A `severity` que o Gemini devolve é ignorada.
@@ -55,6 +57,8 @@ A composição monta o módulo por:
   cópia do contrato de resposta do endpoint dele, sobre o `KindwiseClient` do shared. Foto que não
   é planta (`is_plant.binary == false`) vira `NotAPlantError` (do identification, mesma regra do
   `/identify`); 400 do Kindwise só é imagem inválida com `Invalid image data`.
+  Like `/identify`, that refusal still costs the diagnosis token (the answer was paid), and a
+  reference image that fails to download is left out instead of failing the diagnosis.
 - **Um breaker por provedor:** o `CircuitBreakerHealthAnalyzer` usa o breaker do Kindwise da
   composição; Kindwise fora abre identificação e saúde juntas. O Gemini não tem breaker (já é
   complementar e degradável).

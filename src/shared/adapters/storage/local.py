@@ -69,8 +69,10 @@ class LocalImageStorage(IImageStorage):
         self,
         external_url: str,
         scientific_name: str,
-    ) -> str:
+    ) -> str | None:
         image_bytes = await fetch_external(external_url)
+        if image_bytes is None:
+            return None
         key = reference_key(scientific_name)
         await self._write(key, image_bytes)
         logger.info(

@@ -42,6 +42,14 @@ class Quota:
         self.tokens_used_today = self.tokens_used_on(today) + cost.value
         self.tokens_day = today
 
+    def refund_tokens(self, cost: FeatureCost, charged_on: date) -> None:
+        """
+        Gives back a charge whose delivery failed. Only on the day it was charged: after midnight
+        the counter is a new day's, and the old charge is already gone with the old day.
+        """
+        if self.tokens_day == charged_on:
+            self.tokens_used_today = max(0, self.tokens_used_today - cost.value)
+
     def grant_extended(self, expires_at: datetime, current_time: datetime) -> None:
         """The deadline counts from now (it replaces any earlier one), and the extended quota starts full."""
         if expires_at <= current_time:

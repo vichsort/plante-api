@@ -42,11 +42,19 @@ portas em memória dos testes daqui.
   - A foto é limpa antes de qualquer uso (`IImageSanitizer`, do shared): orientação aplicada,
     metadados removidos (EXIF, GPS, aparelho, data), regravada em JPEG. Aceita JPEG, PNG, WebP e
     HEIC (iPhone); outro formato, arquivo que não é imagem ou imagem acima de 60 MP → `PLANTE_4001`.
-  - Nenhuma transação fica aberta durante as chamadas à IA e ao armazenamento. A escrita (espécie, amostra de
-    treino, identificação e a cobrança do token) é uma transação só, aberta pela UoW daqui; os
-    services dos outros módulos se juntam a ela.
-  - Confiança abaixo de 60% (`ConfidenceScore.is_rejected`) → `PLANTE_4400`, sem gravar nem
-    cobrar nada. De 60% a 84%, a resposta pede revisão (`needs_human_review`).
+  - Nenhuma transação fica aberta durante as chamadas à IA e ao armazenamento. The token is
+    reserved in a short transaction before the paid call (quota README); the write (species,
+    training sample, identification) is one transaction, opened by the UoW here, that the other
+    modules' services join.
+  - Confiança abaixo de 60% (`ConfidenceScore.is_rejected`) → `PLANTE_4400`, sem gravar nada. De
+    60% a 84%, a resposta pede revisão (`needs_human_review`).
+  - The provider's answer is paid, so a refusal still costs the token: low confidence,
+    `NotAPlantError` and an image the provider rejects keep it, and are recorded nowhere else. A
+    file the sanitizer refuses never reaches a provider: no token, no service call. A provider
+    failure, the service's daily limit or a storage failure is not the user's fault: the token
+    goes back.
+  - Reference images that fail to download (404, timeout) are left out; the rest are fetched in
+    parallel. They are extras of an answer already paid for.
   - `PlantIdentifiedEvent` sai depois do commit. Ninguém consome ainda (conquistas, depois).
 - **Feedback** (`POST /identify/{id}/feedback`): `correct | wrong | unsure` + sugestão opcional de
   espécie. A qualquer momento, quantas vezes o usuário quiser; cada resposta é um evento na amostra

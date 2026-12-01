@@ -62,8 +62,10 @@ class S3ImageStorage(IImageStorage):
         self,
         external_url: str,
         scientific_name: str,
-    ) -> str:
+    ) -> str | None:
         image_bytes = await fetch_external(external_url)
+        if image_bytes is None:
+            return None
         key = reference_key(scientific_name)
         await self._put_object(key=key, body=image_bytes)
         logger.info(

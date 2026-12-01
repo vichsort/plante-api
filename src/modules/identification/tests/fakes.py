@@ -17,6 +17,7 @@ from src.modules.identification.domain.ports.identification_repository import (
 from src.modules.identification.domain.ports.plant_identifier import (
     IdentificationResult,
     IPlantIdentifier,
+    SimilarImage,
 )
 from src.modules.identification.domain.ports.unit_of_work import (
     IIdentificationUnitOfWork,
@@ -34,7 +35,7 @@ from src.modules.training import (
     SpeciesSuggestion,
     TrainingIdentificationSampleId,
 )
-from src.shared.domain import UserId
+from src.shared.domain import PlantEError, UserId
 
 
 def make_identification(
@@ -59,6 +60,7 @@ def make_result(
     confidence: float = 0.9,
     genus: str | None = None,
     source: IdentificationOrigin = "consensus",
+    similar_images: tuple[SimilarImage, ...] = (),
 ) -> IdentificationResult:
     return IdentificationResult(
         scientific_name=scientific_name,
@@ -66,6 +68,7 @@ def make_result(
         source=source,
         family="Araceae",
         genus=genus,
+        similar_images=similar_images,
         signals=(IdentificationSignals(
             provider="kindwise",
             suggestions=(SpeciesSuggestion(scientific_name, confidence),),
@@ -76,14 +79,20 @@ def make_result(
 
 @dataclass
 class StubPlantIdentifier(IPlantIdentifier):
-    """Devolve `result` e guarda o que recebeu: (bytes da imagem, latitude, longitude)."""
+    """
+    Devolve `result` (ou lança `error`, como o provedor que recusa a foto) e guarda o que recebeu:
+    (bytes da imagem, latitude, longitude).
+    """
     result: IdentificationResult = field(default_factory=make_result)
+    error: PlantEError | None = None
     calls: list[tuple[bytes, float | None, float | None]] = field(default_factory=list)
 
     async def identify(
         self, image_bytes: bytes, latitude: float | None = None, longitude: float | None = None,
     ) -> IdentificationResult:
         self.calls.append((image_bytes, latitude, longitude))
+        if self.error is not None:
+            raise self.error
         return self.result
 
 

@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from datetime import datetime
 from uuid import UUID, uuid4
 
 import pytest
@@ -15,6 +16,7 @@ from src.modules.health.tests.fakes import (
     StubHealthEnricher,
     make_assessment,
 )
+from src.modules.identification import NotAPlantError
 from src.modules.identity import TermsNotAcceptedError
 from src.modules.identity.tests.fakes import FakeUserDirectory
 from src.modules.quota import (
@@ -30,10 +32,32 @@ from src.modules.quota.tests.fakes import (
 )
 from src.modules.training import DiseaseSuggestion, HealthSeverity
 from src.modules.training.tests.fakes import FakeTrainingRecorder
-from src.shared.domain import ExternalServiceError, UserId, UserNotFoundError
-from src.shared.tests.fakes import MarkingSanitizer, RecordingImageStorage
+from src.shared.domain import (
+    ExternalServiceError,
+    IImageSanitizer,
+    InvalidImageError,
+    UserId,
+    UserNotFoundError,
+)
+from src.shared.tests.fakes import (
+    MarkingSanitizer,
+    RecordingImageStorage,
+    RejectingSanitizer,
+)
 
 USER = UserId(UUID(int=1))
+
+
+@dataclass
+class _StaleWallet(FakeTokenWallet):
+    """The early checks read the balance before another request spent it; only the charge sees it."""
+    enrich: bool = False
+
+    async def ensure_can_diagnose(self, user_id: UserId, now: datetime) -> None:
+        return None
+
+    async def can_enrich_diagnosis(self, user_id: UserId, now: datetime) -> bool:
+        return self.enrich
 
 
 @dataclass
@@ -52,6 +76,7 @@ class _Scenario:
     budget: IProviderBudget = field(init=False)
     provider_calls: InMemoryUsageCounter = field(init=False)
     training: FakeTrainingRecorder = field(default_factory=FakeTrainingRecorder)
+    sanitizer: IImageSanitizer = field(default_factory=MarkingSanitizer)
 
     def __post_init__(self) -> None:
         self.analyzer = StubHealthAnalyzer(make_assessment(self.health_probability))
@@ -61,7 +86,7 @@ class _Scenario:
     def use_case(self) -> DiagnoseHealthUseCase:
         return DiagnoseHealthUseCase(
             uow=self.uow,
-            sanitizer=MarkingSanitizer(),
+            sanitizer=self.sanitizer,
             health_analyzer=self.analyzer,
             enricher=self.enricher,
             storage=self.storage,
@@ -96,7 +121,7 @@ async def test_unhealthy_plant_gets_the_gemini_analysis_and_pays_the_extra_token
     assert scenario.enricher.requests == [("Monstera deliciosa", ["leaf_spots"])]
     assert [cost for _, cost in scenario.wallet.charges] == [FeatureCost.DIAGNOSIS, FeatureCost.DIAGNOSIS_ENRICHMENT]
     assert scenario.uow.health_records.by_id == {record.id: record}
-    assert scenario.uow.commits == 1
+    assert scenario.wallet.charged == 2
 
 
 async def test_healthy_enough_plant_is_diagnosed_by_kindwise_alone() -> None:
@@ -126,6 +151,42 @@ async def test_gemini_failure_degrades_to_kindwise_without_the_extra_token() -> 
     assert (record.vitality_score, record.treatment_plan, record.source) == (0.1, (), "kindwise")
     assert record.severity == HealthSeverity.CRITICAL
     assert scenario.wallet.charged == 1
+
+
+async def test_extra_token_spent_meanwhile_leaves_the_diagnosis_kindwise_only() -> None:
+    # Arrange: the add-on fit at the early check, but another request spent the last token
+    scenario = _Scenario(used_today=1)
+    scenario.wallet = _StaleWallet(used_today=2, enrich=True)
+
+    # Act
+    output = await scenario.use_case().execute(scenario.dto())
+
+    # Assert
+    assert (output.record.source, scenario.enricher.requests) == ("kindwise", [])
+    assert scenario.wallet.charges == [(USER, FeatureCost.DIAGNOSIS)]
+
+
+async def test_a_token_taken_meanwhile_stops_before_the_provider() -> None:
+    # Arrange: another request spent the last token between this one's check and its charge
+    scenario = _Scenario()
+    scenario.wallet = _StaleWallet(used_today=3)
+
+    # Act & Assert
+    with pytest.raises(DailyQuotaExceededError):
+        await scenario.use_case().execute(scenario.dto())
+    assert (scenario.analyzer.received, scenario.provider_calls.total) == ([], 0)
+
+
+async def test_provider_failure_gives_the_token_back() -> None:
+    # Arrange
+    scenario = _Scenario()
+    scenario.analyzer.error = ExternalServiceError(service="Kindwise", retryable=True)
+
+    # Act & Assert
+    with pytest.raises(ExternalServiceError):
+        await scenario.use_case().execute(scenario.dto())
+    assert scenario.wallet.charged == 0
+    assert scenario.training.is_empty
 
 
 async def test_diagnosis_records_an_anonymous_training_sample_linked_one_way() -> None:
@@ -171,6 +232,44 @@ async def test_response_keeps_the_provider_reference_images() -> None:
 
     # Assert
     assert output.similar_images_urls == ("https://kindwise.test/ref.jpg",)
+
+
+async def test_reference_image_that_fails_to_download_is_left_out() -> None:
+    # Arrange: a reference link that 404s must not cost the user the paid diagnosis
+    scenario = _Scenario()
+    scenario.storage.unreachable = frozenset({"https://kindwise.test/ref.jpg"})
+
+    # Act
+    output = await scenario.use_case().execute(scenario.dto())
+
+    # Assert
+    assert scenario.training.health_samples[0].reference_image_keys == ()
+    assert scenario.uow.health_records.by_id == {output.record.id: output.record}
+
+
+async def test_photo_that_is_not_a_plant_charges_the_paid_call() -> None:
+    # Arrange: the provider answered (and billed); otherwise a user could drain the service's
+    # daily limit for free
+    scenario = _Scenario()
+    scenario.analyzer.error = NotAPlantError()
+
+    # Act & Assert
+    with pytest.raises(NotAPlantError):
+        await scenario.use_case().execute(scenario.dto())
+    assert scenario.wallet.charges == [(USER, FeatureCost.DIAGNOSIS)]
+    assert scenario.uow.health_records.by_id == {}
+    assert scenario.training.is_empty
+
+
+async def test_unreadable_photo_spends_none_of_the_service_daily_limit() -> None:
+    # Arrange
+    scenario = _Scenario(sanitizer=RejectingSanitizer())
+
+    # Act & Assert
+    with pytest.raises(InvalidImageError):
+        await scenario.use_case().execute(scenario.dto())
+    assert (scenario.provider_calls.total, scenario.wallet.charged) == (0, 0)
+    assert scenario.analyzer.received == []
 
 
 async def test_diagnosis_without_tokens_is_refused_before_calling_providers() -> None:
