@@ -3,6 +3,12 @@ from src.modules.identity.domain.value_objects.verification_code import Verifica
 from src.shared.domain import UserId
 
 CODE_TTL_MINUTES = 15
+# One code email per account per minute (resend and email change share it): no route may become a
+# way to flood an address or spend the email provider's quota
+CODE_EMAIL_COOLDOWN_SECONDS = 60
+# Guesses allowed at one code; then it is discarded and a new one has to be requested (one email a
+# minute), so a million possible codes cannot be walked through within the code's 15 minutes
+MAX_CODE_ATTEMPTS = 5
 
 
 async def code_to_send(otp_repo: IOtpRepository, user_id: UserId) -> str:

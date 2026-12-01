@@ -27,6 +27,8 @@ _SENSITIVE_PATHS = frozenset({
     "/auth/resend-verification",
     "/identify",
     "/diagnose",
+    # Each call emails a code (on top of the per-account cooldown)
+    "/profile/email",
 })
 
 # Rotas anônimas contam sempre por IP, mesmo com token: senão um token válido escaparia do limite de login

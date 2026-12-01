@@ -2,6 +2,7 @@
 import pytest
 
 from src.modules.identity.domain.entities.user import User
+from src.modules.identity.domain.events import VerificationCodeRequestedEvent
 from src.modules.identity.domain.exceptions import InvalidCredentialsError
 from src.modules.identity.domain.use_cases.resend_verification import (
     ResendVerificationInputDTO,
@@ -12,19 +13,17 @@ from src.modules.identity.tests.fakes import (
     InMemoryOtpRepository,
     InMemoryUserRepository,
     PlainHasher,
-    RecordingEmailSender,
     make_user,
 )
-
-CODE = "PLA1234567"
+from src.shared.tests.fakes import RecordingPublisher
 
 
 def _use_case(
-    user: User, otp: InMemoryOtpRepository, sender: RecordingEmailSender, verification_required: bool = True,
+    user: User, otp: InMemoryOtpRepository, publisher: RecordingPublisher, verification_required: bool = True,
 ) -> ResendVerificationUseCase:
     return ResendVerificationUseCase(
         uow=FakeIdentityUnitOfWork(InMemoryUserRepository(user)), otp_repo=otp, hasher=PlainHasher(),
-        email_sender=sender, verification_required=verification_required,
+        publisher=publisher, verification_required=verification_required,
     )
 
 
@@ -32,56 +31,46 @@ def _dto(email: str = "user@plante.org", password: str = "Secret1password") -> R
     return ResendVerificationInputDTO(email=email, password=password)
 
 
-async def test_expired_code_is_replaced_and_emailed() -> None:
-    # Arrange: the first code expired before the user opened the email
+async def test_code_email_goes_to_the_task() -> None:
+    # Arrange: the first code expired, or its email never arrived
     user = make_user(is_verified=False)
-    otp, sender = InMemoryOtpRepository(), RecordingEmailSender()
+    otp, publisher = InMemoryOtpRepository(), RecordingPublisher()
 
     # Act
-    result = await _use_case(user, otp, sender).execute(_dto(email=" User@Plante.org "))
+    result = await _use_case(user, otp, publisher).execute(_dto(email=" User@Plante.org "))
 
-    # Assert: the response carries the id `/auth/verify-email` asks for
+    # Assert: the response carries the id `/auth/verify-email` asks for; the task picks the code
+    # (the active one, a new one only after it expired) and retries a mail outage
     assert result.id == user.id
-    assert sender.sent == [("user@plante.org", otp.codes[user.id])]
-
-
-async def test_active_code_is_sent_again_unchanged() -> None:
-    # Arrange: a new code would make the first email useless
-    user = make_user(is_verified=False)
-    otp, sender = InMemoryOtpRepository(), RecordingEmailSender()
-    otp.codes[user.id] = CODE
-
-    # Act
-    await _use_case(user, otp, sender).execute(_dto())
-
-    # Assert
-    assert sender.sent == [("user@plante.org", CODE)]
+    (event,) = publisher.events
+    assert isinstance(event, VerificationCodeRequestedEvent)
+    assert (event.user_id, event.email) == (user.id, "user@plante.org")
 
 
 @pytest.mark.parametrize(("email", "password"), [("user@plante.org", "wrong"), ("other@plante.org", "Secret1password")])
 async def test_wrong_credentials_send_nothing(email: str, password: str) -> None:
     # Arrange: the password proves the address is the caller's, and an unknown email looks the same
     user = make_user(is_verified=False)
-    otp, sender = InMemoryOtpRepository(), RecordingEmailSender()
+    otp, publisher = InMemoryOtpRepository(), RecordingPublisher()
 
     # Act & Assert
     with pytest.raises(InvalidCredentialsError):
-        await _use_case(user, otp, sender).execute(_dto(email=email, password=password))
-    assert (sender.sent, otp.codes) == ([], {})
+        await _use_case(user, otp, publisher).execute(_dto(email=email, password=password))
+    assert (publisher.events, otp.codes) == ([], {})
 
 
 async def test_requests_within_the_cooldown_send_one_email() -> None:
     # Arrange: otherwise the route mails an address (maybe not the caller's) as fast as it is called
     user = make_user(is_verified=False)
-    otp, sender = InMemoryOtpRepository(), RecordingEmailSender()
-    use_case = _use_case(user, otp, sender)
+    otp, publisher = InMemoryOtpRepository(), RecordingPublisher()
+    use_case = _use_case(user, otp, publisher)
 
     # Act
     await use_case.execute(_dto())
     await use_case.execute(_dto())
 
     # Assert
-    assert len(sender.sent) == 1
+    assert len(publisher.events) == 1
     assert otp.cooldowns == {user.id: 60}
 
 
@@ -89,11 +78,11 @@ async def test_requests_within_the_cooldown_send_one_email() -> None:
 async def test_nothing_is_sent_when_there_is_nothing_to_verify(verification_required: bool) -> None:
     # Arrange: an already verified account, or verification off
     user = make_user(is_verified=verification_required)
-    otp, sender = InMemoryOtpRepository(), RecordingEmailSender()
+    otp, publisher = InMemoryOtpRepository(), RecordingPublisher()
 
     # Act
-    result = await _use_case(user, otp, sender, verification_required).execute(_dto())
+    result = await _use_case(user, otp, publisher, verification_required).execute(_dto())
 
     # Assert
     assert result.id == user.id
-    assert (sender.sent, otp.codes, otp.cooldowns) == ([], {}, {})
+    assert (publisher.events, otp.codes, otp.cooldowns) == ([], {}, {})

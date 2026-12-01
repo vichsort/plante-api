@@ -41,6 +41,7 @@ async def test_expired_code_is_sent_again_and_verifies_the_account(api: Api, red
 
     # Act
     resent = await api.http.post("/auth/resend-verification", json={"email": email, "password": PASSWORD})
+    await api.run_queued_tasks()
     verified = await api.http.post("/auth/verify-email", json={
         "user_id": resent.json()["data"]["user_id"],
         "raw_code": api.fakes.email.last_code_to(email),

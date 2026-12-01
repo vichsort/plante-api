@@ -88,7 +88,7 @@ sem detalhes sai com `details: null`.
 | `PLANTE_4030_ROUTE_NOT_FOUND` | `RouteNotFoundError` | 404 | Nenhuma rota com esse caminho (montado pelo handler). |
 | `PLANTE_4031_USER_NOT_FOUND` | `UserNotFoundError` | 404 | O usuário do token não tem conta. |
 | `PLANTE_4032_IMAGE_NOT_FOUND` | `ImageNotFoundError` | 404 | Link de imagem inválido, expirado ou para uma foto que não existe mais (sem dizer qual), ou o armazenamento não é o local. |
-| `PLANTE_4050_RATE_LIMIT_EXCEEDED` | `RateLimitExceededError` | 429 | Limite por minuto: 60 nas rotas gerais, 15 nas de IA e auth. Anônimas contam por IP; autenticadas, por usuário. |
+| `PLANTE_4050_RATE_LIMIT_EXCEEDED` | `RateLimitExceededError` | 429 | Limite por minuto: 60 nas rotas gerais, 15 nas sensíveis (login, register, verify-email, resend-verification, identify, diagnose, profile/email; o refresh fica no geral). Anônimas contam por IP; autenticadas, por usuário. Também a troca de e-mail dentro do minuto de espera do código. |
 | `PLANTE_5000_INTERNAL_ERROR` | `InternalError` | 500 | Falha inesperada (montado pelo handler; detalhes só no log). |
 | `PLANTE_5010_EXTERNAL_SERVICE_ERROR` | `ExternalServiceError` | 502 | Provedor externo falhou (Kindwise, PlantNet, Gemini, AWS). |
 | `PLANTE_5030_SERVICE_UNAVAILABLE` | `ServiceUnavailableError` | 503 | Infra nossa sem responder: readiness (Postgres ou Redis) ou Redis inalcançável numa rota. Conta para o circuit breaker. Comando recusado pelo Redis (ex.: `WRONGTYPE`) é bug nosso: 5000. |

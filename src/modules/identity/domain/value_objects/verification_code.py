@@ -1,5 +1,5 @@
-import random
 import re
+import secrets
 from dataclasses import dataclass
 
 
@@ -25,8 +25,8 @@ class VerificationCode:
 
     @classmethod
     def generate(cls) -> "VerificationCode":
-        first = [random.randint(0, 9) for _ in range(3)]
-        second = [random.randint(0, 9) for _ in range(3)]
+        first = [secrets.randbelow(10) for _ in range(3)]
+        second = [secrets.randbelow(10) for _ in range(3)]
         v = sum(first + second) % 10
         raw = f"PLA-{''.join(map(str, first))}-{v}-{''.join(map(str, second))}"
         return cls(raw)

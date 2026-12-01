@@ -79,6 +79,10 @@ class User:
         self.email = self.pending_email
         self.pending_email = None
 
+    def awaits_code_at(self, email: str) -> bool:
+        """Whether a verification code sent to `email` is still useful: the pending new address, or the unconfirmed sign-up one."""
+        return email == self.pending_email or (not self.is_verified and email == self.email)
+
     def change_password(self, new_hashed_password: str) -> None:
         if not new_hashed_password:
             raise ValueError("hashed_password cannot be empty.")

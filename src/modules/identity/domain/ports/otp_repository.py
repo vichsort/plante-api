@@ -31,6 +31,14 @@ class IOtpRepository(ABC):
         ...
 
     @abstractmethod
+    async def count_attempt(self, user_id: UserId) -> int:
+        """
+        Counts one more attempt at the active code and returns the total so far. Saving a new code
+        starts over, and the count expires with the code. Atomic across processes.
+        """
+        ...
+
+    @abstractmethod
     async def claim_send_slot(self, user_id: UserId, cooldown_seconds: int) -> bool:
         """
         Claims the right to email this user a code, once per cooldown: true if claimed, false if

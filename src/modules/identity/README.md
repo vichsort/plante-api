@@ -42,6 +42,8 @@ portas em memória dos testes daqui.
   - E-mail na forma canônica (`normalize_email`: sem espaços nas pontas, em minúsculas) no
     cadastro, no login e na troca. O banco garante com o CHECK `ck_users_email_normalized`.
   - **Senha forte** (`PasswordPolicy`: 8+ caracteres, uma maiúscula, um número) no cadastro e na troca.
+    At most 72 bytes (bcrypt's limit; an accented letter counts as 2): a longer one is refused on
+    sign-up and change, and simply does not match on login.
   - **Exclusão definitiva** (`DELETE /profile`, senha no corpo, nunca na query): sem soft delete,
     porque guardar o e-mail de quem pediu para sair é guardar dado pessoal (LGPD).
     - A linha do usuário sai, e o banco leva jardim, identificações, diagnósticos, plano e
@@ -51,17 +53,32 @@ portas em memória dos testes daqui.
     - As fotos saem depois do commit (`IImageStorage.delete_user_images`, que apaga o prefixo do
       usuário). Se o armazenamento falhar, a conta sai mesmo assim e o log `account.photos_not_deleted` diz qual
       prefixo limpar à mão.
+    - The photos go before the refresh is revoked: with Redis down, the session stays (logged as
+      `account.session_not_revoked`), but the photos never do.
 - **Código de verificação:** `PLA-XXX-C-XXX`, com dígito verificador. Fica 15 minutos no Redis.
   - É enviado pela task do Celery depois do commit do cadastro.
   - Uma nova tentativa da task reaproveita o código ainda válido: o e-mail que chegar tem sempre o
     código aceito.
+  - Every code email goes through that task (sign-up, resend, email change), never inside the
+    request: a mail outage is retried (3 times, with backoff) instead of answering a 500. The task
+    first checks the account still waits for a code at that address (`User.awaits_code_at`), so a
+    late one (a retry, a worker that was down) never mails the current code to an address the
+    account moved on from.
   - **Resend** (`POST /auth/resend-verification`, email + password): for an account that did not
     confirm in time. The password proves the address is the caller's, so the answer carries the
     `user_id` that `/auth/verify-email` asks for; a wrong password and an unknown email give the
-    same 400 as the login. It sends the active code again (a new one only after it expired), at
+    same 400 as the login. The task sends the active code again (a new one only after it expired), at
     most once a minute per account (`claim_send_slot`, SET NX in Redis): within that minute the
     answer is the same and no email goes out. A verified account, or verification off, gets no
     email. Rate limit: sensitive, by IP.
+  - The same one-minute cooldown holds for the email change (`CODE_EMAIL_COOLDOWN_SECONDS`): a
+    second `PATCH /profile/email` within it is a 429 (`PLANTE_4050`) and changes nothing.
+  - **Attempts:** at most 5 per code (`MAX_CODE_ATTEMPTS`), counted in Redis before comparing,
+    so parallel guesses do not get past it. The fifth wrong one discards the code and answers
+    `PLANTE_4104` (as does any guess counted past the limit, even the right code): the client
+    asks for a new code (resend, at most once a minute). After that, the old code is simply gone
+    (`PLANTE_4101`, like an expired one).
+    The digits come from `secrets`, not `random`.
 - **Email verification can be off** (`EMAIL_VERIFICATION_REQUIRED=false`), while there is no
   provider to send the code:
   - the account is born verified and no code goes out (`UserRegisteredEvent.requires_verification`
@@ -98,11 +115,18 @@ portas em memória dos testes daqui.
   - O refresh **rotaciona**: cada uso devolve um refresh novo. Reusar um refresh já trocado revoga
     a sessão (sinal de roubo). Efeito aceito: um retry do app também derruba.
   - Todo token tem `jti`, então dois emitidos no mesmo segundo nunca são iguais.
+  - **Changing the password or the email does not revoke the session** (decided 2026-12-01). With
+    one session per user, rotation and reuse detection, a stolen refresh already dies: whoever
+    uses the old token after the other rotated it revokes the session, and any new login
+    replaces the refresh. Changing the password needs the app active, which refreshes and
+    triggers that. Revoking would only log the user out right after the change.
   - **O logout revoga só o refresh.** O access é JWT sem estado e vale até expirar (no máximo 15
     minutos). Uma lista de bloqueio no Redis custaria uma consulta por requisição, para cobrir uma
     janela curta.
 - **Troca de e-mail** (`PATCH /profile/email`): o endereço novo fica pendente (`pending_email`) e
   recebe um código; o e-mail atual continua entrando.
+  - Each change saves a new code before the task emails it: a code sent earlier (to the sign-up
+    address, or to another change) must not confirm this address.
   - `POST /auth/verify-email` com esse código confirma a troca.
   - Se outra conta tiver ficado com o endereço nesse meio-tempo, 409.
 - **Tasks sem o container raiz.** A task recebe as dependências por wiring
@@ -120,6 +144,7 @@ portas em memória dos testes daqui.
 | `PLANTE_4101_INVALID_VERIFICATION_CODE` | `InvalidVerificationCodeError` | 400 | Código fora do formato, expirado ou diferente do enviado. |
 | `PLANTE_4102_WRONG_CREDENTIALS` | `InvalidCredentialsError` | 400 | Login com e-mail ou senha errados (mesma resposta para os dois), ou senha atual incorreta ao trocar e-mail ou senha. Não é 401: a sessão continua válida. |
 | `PLANTE_4103_CAPTCHA_FAILED` | `CaptchaFailedError` | 400 | Cadastro sem token de captcha, ou com um inválido, expirado ou já usado (com o captcha ligado). Checado antes de tudo: o robô não descobre nem se o e-mail existe. |
+| `PLANTE_4104_TOO_MANY_CODE_ATTEMPTS` | `TooManyCodeAttemptsError` | 400 | Quinta tentativa errada no mesmo código (ou qualquer uma além do limite, mesmo a certa): o código foi descartado; peça outro (`POST /auth/resend-verification`, ou a troca de e-mail de novo). |
 | `PLANTE_4120_EMAIL_NOT_VERIFIED` | `EmailNotVerifiedError` | 403 | Login com a senha certa, mas e-mail ainda não verificado. |
 | `PLANTE_4121_TERMS_NOT_ACCEPTED` | `TermsNotAcceptedError` | 403 | Cadastro sem aceitar a versão vigente dos termos, aceite de outra versão (`POST /profile/terms`), ou identificação/diagnóstico de quem não aceitou a vigente. `details`: `current_version`. |
 | `PLANTE_4140_EMAIL_ALREADY_IN_USE` | `EmailAlreadyInUseError` | 409 | E-mail já usado por outra conta (cadastro ou troca de e-mail). |

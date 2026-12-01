@@ -41,6 +41,24 @@ async def test_otp_new_code_replaces_previous(redis_client: RedisClient) -> None
     assert await repo.get_active_code_for_user(user_id) == "222222"
 
 
+async def test_otp_attempts_count_per_code(redis_client: RedisClient, raw_redis: Redis) -> None:
+    # Arrange
+    repo = RedisOtpRepository(redis_client)
+    user_id = _user_id()
+    await repo.save_code(user_id, "111111")
+
+    # Act
+    counted = [await repo.count_attempt(user_id) for _ in range(3)]
+    await repo.save_code(user_id, "222222")
+    after_new_code = await repo.count_attempt(user_id)
+    await repo.consume_code(user_id)
+
+    # Assert: a new code starts over, and the count lives no longer than the code
+    assert counted == [1, 2, 3]
+    assert after_new_code == 1
+    assert await raw_redis.exists(f"otp:attempts:{user_id}") == 0
+
+
 async def test_otp_is_scoped_by_user(redis_client: RedisClient) -> None:
     # Arrange
     repo = RedisOtpRepository(redis_client)

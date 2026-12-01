@@ -135,13 +135,19 @@ async def test_register_normalizes_the_email() -> None:
     assert user.email == "new.user@plante.org"
 
 
-async def test_register_rejects_a_weak_password() -> None:
+@pytest.mark.parametrize("password", [
+    "123",
+    # Over bcrypt's 72 bytes (accents take 2): before this, a 500 on sign-up
+    "Senha1" + "é" * 34,
+    "Senha1" + "a" * 67,
+])
+async def test_register_rejects_a_weak_or_too_long_password(password: str) -> None:
     # Arrange: antes só a troca de senha validava a força
     uow = FakeIdentityUnitOfWork()
 
     # Act & Assert
     with pytest.raises(WeakPasswordError):
-        await _register(uow).execute(_dto(password="123"))
+        await _register(uow).execute(_dto(password=password))
     assert uow.users.by_id == {}
 
 

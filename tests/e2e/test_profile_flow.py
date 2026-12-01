@@ -49,6 +49,7 @@ async def test_email_change_takes_effect_only_after_the_code(api: Api) -> None:
     changed = await api.http.patch(
         "/profile/email", headers=headers, json={"current_password": PASSWORD, "new_email": "joao.novo@plante.org"},
     )
+    await api.run_queued_tasks()
     old_email_before = await api.login("joao@plante.org")
     new_email_before = await api.login("joao.novo@plante.org")
     confirmed = await api.http.post("/auth/verify-email", json={

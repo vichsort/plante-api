@@ -131,7 +131,7 @@ class IdentityContainer(containers.DeclarativeContainer):
         uow=unit_of_work,
         otp_repo=otp_repository,
         hasher=password_hasher,
-        email_sender=email_sender,
+        publisher=publisher,
         verification_required=email_verification_required,
     )
     login_use_case = providers.Factory(
@@ -156,7 +156,7 @@ class IdentityContainer(containers.DeclarativeContainer):
         uow=unit_of_work,
         otp_repo=otp_repository,
         hasher=password_hasher,
-        email_sender=email_sender,
+        publisher=publisher,
         verification_required=email_verification_required,
     )
     change_password_use_case = providers.Factory(

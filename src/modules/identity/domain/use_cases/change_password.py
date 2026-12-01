@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 
+import structlog
+
 from src.modules.identity.domain.exceptions import (
     InvalidCredentialsError,
     WeakPasswordError,
@@ -10,6 +12,7 @@ from src.modules.identity.domain.ports.password_hasher import IPasswordHasher
 from src.modules.identity.domain.ports.unit_of_work import IIdentityUnitOfWork
 from src.shared.domain import UserId, UserNotFoundError
 
+log = structlog.stdlib.get_logger()
 
 @dataclass(frozen=True)
 class ChangePasswordInputDTO:
@@ -51,5 +54,9 @@ class ChangePasswordUseCase:
             await uow.users.save(user)
             await uow.commit()
 
-        await self.email_sender.send_password_changed_notice(to_email=user.email)
+        # Best effort: the password is already changed, so a mail outage must not answer an error
+        try:
+            await self.email_sender.send_password_changed_notice(to_email=user.email)
+        except Exception as exc:
+            log.error("email.password_notice_failed", user_id=str(user.id), error=type(exc).__name__)
 
