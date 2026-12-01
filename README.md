@@ -89,7 +89,7 @@ uv sync --extra dev
 
 ```bash
 cp .env.example .env
-# Edite o .env com suas credenciais
+# Edite o .env com suas credenciais; a API não sobe sem uma SECRET_KEY de verdade (openssl rand -hex 32)
 ```
 
 ### 4. Suba a infraestrutura local
@@ -169,7 +169,7 @@ Copie `.env.example` para `.env` e preencha:
 | `GEMINI_API_KEY` | Chave da API do Google Gemini |
 | `KINDWISE_API_KEY` | Chave da API da Kindwise |
 | `PLANTNET_API_KEY` | Chave da API do PlantNet |
-| `SECRET_KEY` | Chave secreta para JWT (e, derivada dela, a dos links de imagem) |
+| `SECRET_KEY` | Chave secreta para JWT (e, derivada dela, a dos links de imagem). A API não sobe com o valor de exemplo nem com menos de 32 caracteres: `openssl rand -hex 32` |
 | `STORAGE_BACKEND` | `local` (padrão: pasta do servidor, servida pela API) ou `s3` |
 | `STORAGE_LOCAL_ROOT` | Pasta das imagens com `local` (padrão `data/images`; faça backup) |
 | `PUBLIC_API_URL` | Endereço da API visto pelo cliente (os links de imagem locais apontam para ele) |

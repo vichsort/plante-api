@@ -1,9 +1,11 @@
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from dependency_injector import providers
 
 from src.bootstrap.connections import close_connections
 from src.bootstrap.container import Container
+from src.bootstrap.settings import Settings
 
 
 @pytest.mark.asyncio
@@ -29,5 +31,6 @@ def test_lifespan_starts_and_shuts_down():
     from src import main
 
     app = main.create_app()
-    with TestClient(app) as client:
+    settings = Settings(_env_file=None, secret_key="k" * 32)
+    with app.state.container.settings.override(providers.Object(settings)), TestClient(app) as client:
         assert client.get("/health/liveness").status_code == 200

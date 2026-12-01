@@ -1,7 +1,14 @@
 from functools import lru_cache
 from typing import Literal
 
+import structlog
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+log = structlog.stdlib.get_logger()
+
+# Known placeholders (the default and the `.env.example` one): whoever knows them forges tokens
+_PLACEHOLDER_SECRET_KEYS = frozenset({"dev_secret_key_change_in_production", "your_secret_key_here"})
+MIN_SECRET_KEY_LENGTH = 32
 
 
 class Settings(BaseSettings):
@@ -111,6 +118,25 @@ class Settings(BaseSettings):
     # The whole service's identifications and diagnoses per local day (1 Kindwise credit each),
     # however many accounts there are
     provider_daily_limit: int = 30
+
+def check_startup_settings(settings: Settings) -> None:
+    """
+    Run when the API starts. Refuses what is unsafe anywhere; only warns about what is fine in
+    development and wrong in production.
+    """
+    key = settings.secret_key
+    if key in _PLACEHOLDER_SECRET_KEYS or len(key) < MIN_SECRET_KEY_LENGTH:
+        # It signs the access tokens and the image links: a known key lets anyone forge both
+        raise RuntimeError(
+            f"SECRET_KEY is a placeholder or shorter than {MIN_SECRET_KEY_LENGTH} characters. "
+            "Set a random one, e.g. `openssl rand -hex 32`."
+        )
+    if settings.email_verification_required and settings.email_backend == "log":
+        log.warning(
+            "settings.verification_codes_only_in_log",
+            hint="Codes go only to the log: set EMAIL_BACKEND=smtp|ses, or EMAIL_VERIFICATION_REQUIRED=false.",
+        )
+
 
 @lru_cache
 def get_settings() -> Settings:
