@@ -1,53 +1,55 @@
 # identification
 
-## Propósito
+## Purpose
 
-"Que planta é esta?" a partir de uma foto: consulta os provedores de visão (Kindwise e PlantNet),
-resolve a espécie por consenso e grava duas coisas sem ligação de volta entre elas:
-- a **identificação** (histórico do usuário, dado pessoal, apagada com ele), que recebe o feedback
-  e é a origem de uma planta no jardim;
-- a **amostra de treino** anônima, pelo `ITrainingRecorder` do training.
+"What plant is this?" from a photo: asks the vision providers (Kindwise and PlantNet), settles the
+species by consensus and saves two things with no link back between them:
+- the **identification** (the user's history, personal data deleted with the user), which
+  receives the feedback and is where a garden plant comes from;
+- the anonymous **training sample**, through training's `ITrainingRecorder`.
 
-Fica de fora:
-- a espécie e as imagens de referência (catalog, pelo `ISpeciesRegistry`);
-- a cota de tokens e o limite diário do serviço (quota, pelo `ITokenWallet` e pelo `IProviderBudget`);
-- a planta no jardim (garden): `POST /identify` **não cria planta**. Adicionar ao jardim é uma
-  ação separada, que lê a identificação pelo `IIdentificationLookup`.
+Out of scope:
+- the species and the reference images (catalog, through `ISpeciesRegistry`);
+- the token quota and the service's daily limit (quota, through `ITokenWallet` and
+  `IProviderBudget`);
+- the garden plant (garden): `POST /identify` **does not create a plant**. Adding to the garden is
+  a separate action that reads the identification through `IIdentificationLookup`.
 
-## API pública
+## Public API
 
-`src.modules.identification` exporta só domínio:
+`src.modules.identification` exports domain only:
 
-- **`IIdentificationLookup`**: `get_for_user(identification_id, user_id)` devolve a
-  `Identification` ou lança `IdentificationNotFoundError` (não existe ou é de outro usuário: a API
-  não distingue). Lê dentro da transação de quem chama, se houver. O garden usa para criar a
-  planta.
-- **Tipos:** `Identification`, `IdentificationId`, o evento `PlantIdentifiedEvent` e os erros
-  `IdentificationNotFoundError` e `NotAPlantError` (este também para o adapter de saúde do
-  Kindwise).
+- **`IIdentificationLookup`**: `get_for_user(identification_id, user_id)` returns the
+  `Identification` or raises `IdentificationNotFoundError` (it does not exist or belongs to
+  another user: the API does not tell them apart). Reads inside the caller's transaction, if any.
+  Garden uses it to create the plant.
+- **Types:** `Identification`, `IdentificationId`, the `PlantIdentifiedEvent` event and the errors
+  `IdentificationNotFoundError` and `NotAPlantError` (the latter also for Kindwise's health
+  adapter).
 
-A composição monta o módulo por:
-- `container` (`IdentificationContainer`), que recebe da raiz o `KindwiseClient` e os breakers de
-  Kindwise e PlantNet;
-- `api` (rotas `POST /identify` e `POST /identify/{id}/feedback`).
+The composition builds the module through:
+- `container` (`IdentificationContainer`), which receives from the root the `KindwiseClient` and
+  the Kindwise and PlantNet breakers;
+- `api` (the routes `POST /identify` and `POST /identify/{id}/feedback`).
 
-O dublê do lookup para testes fica em `tests/fakes.py` (`FakeIdentificationLookup`), junto com as
-portas em memória dos testes daqui.
+The lookup's test double lives in `tests/fakes.py` (`FakeIdentificationLookup`), with the
+in-memory ports of the tests here.
 
-## Decisões
+## Decisions
 
-- **Identificar:**
-  - Confere só os tokens do dia; o limite do jardim vale ao adicionar ao jardim.
+- **Identifying:**
+  - Checks only the day's tokens; the garden limit applies when adding to the garden.
   - Answers `image_url`, a signed link to the photo that expires, never the stored key.
-  - A foto é limpa antes de qualquer uso (`IImageSanitizer`, do shared): orientação aplicada,
-    metadados removidos (EXIF, GPS, aparelho, data), regravada em JPEG. Aceita JPEG, PNG, WebP e
-    HEIC (iPhone); outro formato, arquivo que não é imagem ou imagem acima de 60 MP → `PLANTE_4001`.
-  - Nenhuma transação fica aberta durante as chamadas à IA e ao armazenamento. The token is
-    reserved in a short transaction before the paid call (quota README); the write (species,
-    training sample, identification) is one transaction, opened by the UoW here, that the other
-    modules' services join.
-  - Confiança abaixo de 60% (`ConfidenceScore.is_rejected`) → `PLANTE_4400`, sem gravar nada. De
-    60% a 84%, a resposta pede revisão (`needs_human_review`).
+  - The photo is cleaned before any use (`IImageSanitizer`, from shared): orientation applied,
+    metadata removed (EXIF, GPS, device, date), saved again as JPEG. Accepts JPEG, PNG, WebP and
+    HEIC (iPhone); another format, a file that is not an image or an image over 60 MP →
+    `PLANTE_4001`.
+  - No transaction stays open during the AI and storage calls. The token is reserved in a short
+    transaction before the paid call (quota README); the write (species, training sample,
+    identification) is one transaction, opened by the UoW here, that the other modules' services
+    join.
+  - Confidence below 60% (`ConfidenceScore.is_rejected`) → `PLANTE_4400`, nothing saved. From 60%
+    to 84%, the answer asks for review (`needs_human_review`).
   - The provider's answer is paid, so a refusal still costs the token: low confidence,
     `NotAPlantError` and an image the provider rejects keep it, and are recorded nowhere else. A
     file the sanitizer refuses never reaches a provider: no token, no service call. A provider
@@ -55,64 +57,68 @@ portas em memória dos testes daqui.
     goes back.
   - Reference images that fail to download (404, timeout) are left out; the rest are fetched in
     parallel. They are extras of an answer already paid for.
-  - `PlantIdentifiedEvent` sai depois do commit. Ninguém consome ainda (conquistas, depois).
-- **Feedback** (`POST /identify/{id}/feedback`): `correct | wrong | unsure` + sugestão opcional de
-  espécie. A qualquer momento, quantas vezes o usuário quiser; cada resposta é um evento na amostra
-  de treino, sem dizer de quem veio.
-- **Consenso** (`ConsensusIdentifier`, com `CONSENSUS_ENABLED=true`; desligado, só o Kindwise).
-  Kindwise e PlantNet em paralelo (timeout de 10s cada), e a `ConsensusPolicy` escolhe:
-  - acordo exato → média ponderada (Kindwise 60%, PlantNet 40%), `source="consensus"`;
-  - acordo de gênero → vence o maior score, `source="consensus_partial"`, sempre `low_confidence`;
-  - desacordo total → vence o Kindwise, salvo se o PlantNet tiver 20 pontos percentuais a mais;
-    sempre `low_confidence`;
-  - um provedor falha → o outro decide sozinho (`source` = nome dele). Os dois falham →
-    `NotAPlantError` prevalece sobre `InvalidImageError`, que prevalece sobre `ExternalServiceError`.
-  - **Veto:** se o Kindwise afirmar que a imagem não é planta (`is_plant.binary == false` →
-    `NotAPlantError`), a requisição falha com `PLANTE_4401` mesmo que o PlantNet tenha devolvido
-    uma espécie. Outras falhas do Kindwise (sugestões vazias, imagem ilegível) não vetam.
-  - As imagens de referência vêm do provedor cujos dados venceram (Kindwise no acordo exato), com
-    a origem correta (`kindwise_similar` / `plantnet_similar`).
-  - Os sinais de treino juntam o que cada provedor que respondeu disse (o que falhou fica de fora).
-- **Quando um provedor gera `PLANTE_4001` ou `PLANTE_4401`:**
-  - Kindwise: `is_plant.binary == false` explícito → `NotAPlantError` (campo ausente segue o fluxo
-    normal); lista de sugestões vazia → `InvalidImageError`; HTTP 400 → `InvalidImageError` **só**
-    se o corpo contiver `Invalid image` (outros 400 são payload nosso malformado →
-    `ExternalServiceError(retryable=False)` + log `provider.request_rejected`).
-  - PlantNet: HTTP 400 com `Unsupported file type` ou 404 com `Species not found` →
-    `InvalidImageError`; outros 400/404 → `ExternalServiceError(retryable=False)`. Só aceita
+  - `PlantIdentifiedEvent` goes out after the commit. Nobody consumes it yet (achievements will),
+    and its `is_first_plant` is always `False` for now.
+- **Feedback** (`POST /identify/{id}/feedback`): `correct | wrong | unsure` plus an optional
+  species suggestion. At any time, as often as the user wants; each answer is an event on the
+  training sample, without saying who gave it.
+- **Consensus** (`ConsensusIdentifier`, with `CONSENSUS_ENABLED=true`; off, Kindwise alone).
+  Kindwise and PlantNet in parallel (10 s timeout each), and `ConsensusPolicy` decides:
+  - exact agreement → weighted average (Kindwise 60%, PlantNet 40%), `source="consensus"`;
+  - genus agreement → the highest score wins, `source="consensus_partial"`, always
+    `low_confidence`;
+  - full disagreement → Kindwise wins unless PlantNet is 20 percentage points higher; always
+    `low_confidence`;
+  - one provider fails → the other decides alone (`source` = its name). Both fail →
+    `NotAPlantError` wins over `InvalidImageError`, which wins over `ExternalServiceError`.
+  - **Veto:** if Kindwise says the image is not a plant (`is_plant.binary == false` →
+    `NotAPlantError`), the request fails with `PLANTE_4401` even if PlantNet returned a species.
+    Kindwise's other failures (empty suggestions, unreadable image) do not veto.
+  - Reference images come from the provider whose data won (Kindwise on exact agreement), with
+    the right origin (`kindwise_similar` / `plantnet_similar`).
+  - The training signals join what each provider that answered said (a failed one is left out).
+- **When a provider produces `PLANTE_4001` or `PLANTE_4401`:**
+  - Kindwise: an explicit `is_plant.binary == false` → `NotAPlantError` (a missing field follows
+    the normal flow); an empty suggestion list → `InvalidImageError`; HTTP 400 →
+    `InvalidImageError` **only** if the body contains `Invalid image` (other 400s are our malformed
+    payload → `ExternalServiceError(retryable=False)` + log `provider.request_rejected`).
+  - PlantNet: HTTP 400 with `Unsupported file type` or 404 with `Species not found` →
+    `InvalidImageError`; other 400/404 → `ExternalServiceError(retryable=False)`. It only accepts
     multipart (JSON → 415).
-- **Kindwise dividido por porta.** O `KindwiseClient` (shared) tem URL, chave e tradução de erros;
-  o `KindwiseIdentifier` daqui só fala com `/identification`, e a saúde tem o próprio adapter para
-  `/health_assessment`. O contrato de resposta (Pydantic) de cada endpoint fica com o adapter dele.
-- **Um circuit breaker por provedor**, criado na raiz e entregue aqui: Kindwise fora abre
-  identificação e saúde juntas.
-- **Escolha do identificador por `Callable` tipado** (`_pick_identifier`), não `Selector`: o
-  `Selector` do dependency-injector tipa como `Any` e comparava o bool como texto.
-- **Testes:**
-  - As respostas reais dos provedores continuam em `tests/fixtures/providers` (catálogo único,
-    com as de saúde, documentado num README só); os testes daqui leem de lá.
-  - Contrato contra as APIs reais (`tests/contract`, fora da execução padrão):
-    `uv run --env-file .env pytest -m contract`. As chaves (`KINDWISE_API_KEY`,
-    `PLANTNET_API_KEY`) vêm do ambiente, porque o módulo não lê o `Settings` da composição.
+- **Kindwise split by port.** `KindwiseClient` (shared) holds the URL, key and error translation;
+  `KindwiseIdentifier` here only talks to `/identification`, and health has its own adapter for
+  `/health_assessment`. Each endpoint's response contract (Pydantic) lives with its adapter.
+- **One circuit breaker per provider**, built at the root and handed in here: Kindwise down opens
+  identification and health together.
+- **The identifier is chosen by a typed `Callable`** (`_pick_identifier`), not a `Selector`:
+  dependency-injector's `Selector` is typed as `Any` and compared the bool as text.
+- **Tests:**
+  - The providers' real answers stay in `tests/fixtures/providers` (one catalog, with the health
+    ones, documented in a single README); the tests here read from there.
+  - Contract tests against the real APIs (`tests/contract`, outside the default run):
+    `uv run --env-file .env pytest -m contract`. The keys (`KINDWISE_API_KEY`,
+    `PLANTNET_API_KEY`) come from the environment, because the module does not read the
+    composition's `Settings`.
 
-### Como adicionar um provedor de identificação
+### Adding an identification provider
 
-1. Um adapter em `adapters/<provedor>/identifier.py` que implementa `IPlantIdentifier`, com o
-   contrato da resposta em Pydantic e só os campos usados (o resto pode ecoar dado do usuário).
-2. Os sinais do provedor (`IdentificationSignals`, do training) sem nada que identifique o usuário.
-3. O breaker do provedor na raiz (`src/bootstrap/containers/adapters.py`) e o adapter no
+1. An adapter in `adapters/<provider>/identifier.py` implementing `IPlantIdentifier`, with the
+   answer's contract in Pydantic and only the fields used (the rest may echo user data).
+2. The provider's signals (`IdentificationSignals`, from training), with nothing that identifies
+   the user.
+3. The provider's breaker at the root (`src/bootstrap/containers/adapters.py`) and the adapter in
    `IdentificationContainer`.
-4. Testes em `tests/unit/`, com a resposta real em `tests/fixtures/providers`.
+4. Tests in `tests/unit/`, with the real answer in `tests/fixtures/providers`.
 
-## Erros
+## Errors
 
-| Código | Erro | HTTP | Quando |
+| Code | Error | HTTP | When |
 | :--- | :--- | :---: | :--- |
-| `PLANTE_4400_LOW_CONFIDENCE` | `LowConfidenceError` | 422 | Confiança da identificação abaixo de 60%. |
-| `PLANTE_4401_NOT_A_PLANT` | `NotAPlantError` | 422 | O Kindwise afirmou que a foto não é planta (a imagem em si é legível). Também no diagnóstico. |
-| `PLANTE_4430_IDENTIFICATION_NOT_FOUND` | `IdentificationNotFoundError` | 404 | Identificação não existe ou não pertence ao usuário (feedback, adicionar ao jardim). |
+| `PLANTE_4400_LOW_CONFIDENCE` | `LowConfidenceError` | 422 | Identification confidence below 60%. |
+| `PLANTE_4401_NOT_A_PLANT` | `NotAPlantError` | 422 | Kindwise said the photo is not a plant (the image itself is readable). Also on diagnosis. |
+| `PLANTE_4430_IDENTIFICATION_NOT_FOUND` | `IdentificationNotFoundError` | 404 | The identification does not exist or belongs to another user (feedback, adding to the garden). |
 
-Also out of the routes here, defined in other modules: `PLANTE_4250_DAILY_QUOTA_EXCEEDED` and
+The routes here also return errors defined elsewhere: `PLANTE_4250_DAILY_QUOTA_EXCEEDED` and
 `PLANTE_4251_SERVICE_DAILY_LIMIT_REACHED` (quota), `PLANTE_4121_TERMS_NOT_ACCEPTED` (identity: the
-terms in force not accepted), `PLANTE_4001_INVALID_IMAGE` (shared), `PLANTE_4031_USER_NOT_FOUND` and
-`PLANTE_5010_EXTERNAL_SERVICE_ERROR`.
+terms in force not accepted), `PLANTE_4001_INVALID_IMAGE`, `PLANTE_4003_IMAGE_TOO_LARGE`,
+`PLANTE_4031_USER_NOT_FOUND` and `PLANTE_5010_EXTERNAL_SERVICE_ERROR` (shared).

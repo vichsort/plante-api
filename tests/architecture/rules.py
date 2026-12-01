@@ -13,7 +13,7 @@ from pathlib import Path
 SHARED_LAYERS = ("domain", "adapters", "api", "workers")
 # A composição pode montar o módulo: container, rotas e tasks, além da API pública
 COMPOSITION_ENTRIES = ("container", "api", "workers")
-README_SECTIONS = ("## Propósito", "## API pública", "## Decisões", "## Erros")
+README_SECTIONS = ("## Purpose", "## Public API", "## Decisions", "## Errors")
 
 
 # --- Layout ------------------------------------------------------------------------------------
@@ -93,9 +93,9 @@ def layout_violations(root: Path, layout: Folder) -> list[str]:
 def readme_violations(module: Path) -> list[str]:
     readme = module / "README.md"
     if not readme.exists():
-        return [f"{module.name}: falta o README.md"]
+        return [f"{module.name}: README.md is missing"]
     text = readme.read_text()
-    return [f"{module.name}/README.md: falta a seção '{section}'" for section in README_SECTIONS if section not in text]
+    return [f"{module.name}/README.md: section '{section}' is missing" for section in README_SECTIONS if section not in text]
 
 
 def _section(text: str, heading: str) -> str:
@@ -132,13 +132,13 @@ def defined_error_codes(exceptions_file: Path) -> dict[str, str]:
 
 
 def undocumented_errors(module: Path) -> list[str]:
-    """Todo erro que o módulo define aparece na seção 'Erros' do README dele."""
+    """Every error the module defines appears in the 'Errors' section of its README."""
     readme = module / "README.md"
-    if not readme.exists() or "## Erros" not in readme.read_text():
-        return []  # já acusado por `readme_violations`
-    errors = _section(readme.read_text(), "## Erros")
+    if not readme.exists() or "## Errors" not in readme.read_text():
+        return []  # already reported by `readme_violations`
+    errors = _section(readme.read_text(), "## Errors")
     codes = defined_error_codes(module / "domain" / "exceptions.py")
-    return [f"{module.name}: {cls} ({code}) não aparece em '## Erros' do README" for cls, code in codes.items() if code not in errors]
+    return [f"{module.name}: {cls} ({code}) is not in the README's '## Errors'" for cls, code in codes.items() if code not in errors]
 
 
 def duplicated_error_codes(exception_files: list[Path]) -> list[str]:

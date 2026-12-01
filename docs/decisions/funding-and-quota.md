@@ -1,6 +1,7 @@
 # Funding and quota: no paid plan, quota by request
 
-Decided on 2026-10-19 with the maintainer. The next step is the refactor at the end of this file.
+Decided on 2026-10-19 with the maintainer and implemented in PRs #19–#21. What is left is the
+credibility checklist at the end.
 
 ## Context
 
@@ -23,7 +24,7 @@ many. A paid tier would:
 
 - keep out of the model that serves the app every NC source (part of Pl@ntNet-300K, iNaturalist,
   whose terms forbid training AI for commercial purposes) — see the terms table in
-  `src/modules/training/README.md`;
+  [`../dataset-and-model.md`](../dataset-and-model.md);
 - weaken the request for a research license from Kindwise (their T&C 17.3.3 forbids building a
   system "based on the same principle"; 17.6 allows agreeing on other terms);
 - make the maintainer a seller (consumer protection: refunds, cancellation) and make partners wary.
@@ -40,39 +41,26 @@ many. A paid tier would:
      as donations cover the costs (a collective goal shown on the transparency page).
    - **`extended`** is granted **by request, never by payment**: a school, a researcher, an NGO or
      anyone with a use that justifies it asks, and the maintainer grants it for free, case by case,
-     with a deadline (e.g. 30 tokens a day for 90 days). When it expires, the user is back to
+     with a deadline (e.g. 90 days). When it expires, the user is back to
      `standard` on their own.
    - The client reads the level from the limit errors (`details.quota`), e.g. to show "your
      extended quota lasts until 15/01".
-3. **Security bug, fixed on `main` too:** `POST /profile/subscription/upgrade` lets any signed-in
-   user give themselves the Pro plan for free, for any number of days (even negative). That turns
-   3 tokens a day into 30 and lets anyone spend the Kindwise credits (10 identifications a month on
-   the free key). It exists on `main` (`src/api/routers/profile.py`) and on `develop`
-   (`src/modules/subscription/api/router.py`).
+3. **The self-service upgrade was a security bug:** `POST /profile/subscription/upgrade` let any
+   signed-in user give themselves the Pro plan for free, for any number of days (even negative),
+   turning 3 tokens a day into 30 and letting anyone spend the Kindwise credits. Removed on `main`
+   and `develop`.
 
-## The refactor (next step)
+## How it was implemented
 
-One branch, one commit per theme, a pause per milestone.
-
-1. **Hotfix on `main`:** remove the public upgrade route; release `v0.1.3`. It flows down to
-   `develop`.
-2. **Rename the module `subscription` → `quota`.** Mechanical but wide: imports in garden,
-   identification and health, the composition, tests, READMEs and the module map of the error-code
-   test. Error numbers do not change (B stays `2`).
-3. **`FREE`/`PRO` → `standard`/`extended`.** The database enum values are renamed by migration
-   (`ALTER TYPE … RENAME VALUE`, rows untouched); limit errors carry `details.quota` instead of
-   `details.plan`; messages say "quota", never "plan" or "subscribe".
-4. **Grant by the maintainer, without an HTTP route:** a command such as
-   `python -m src.modules.quota.grant <email> --days 90` (and a revoke). It runs on the server with
-   database access, so no admin role is needed.
-5. **Limits from configuration:** the `standard` (and `extended`) limits come from settings, so the
-   collective goal raises them without a code change.
-6. **Docs:** module README, error catalog, this file's status.
-
-Open points for the refactor:
-
-- the `extended` limits (keep 30 tokens a day and 50 plants?);
-- what replaces `SubscriptionUpgradedEvent` (nobody consumes it today; achievements might later).
+- The self-service upgrade route was removed (hotfix `v0.1.3` on `main`).
+- The `subscription` module became `quota`, and `FREE`/`PRO` became `standard`/`extended` (the
+  database enum renamed by migration). Limit errors carry `details.quota`; messages say "quota",
+  never "plan" or "subscribe".
+- Limits come from settings (`QUOTA_STANDARD_*`, `QUOTA_EXTENDED_*`; `extended` is 10 tokens a day
+  and 10 plants today), so the collective goal raises them without a code change.
+- The maintainer grants and revokes from the server, with no HTTP route and no admin role:
+  `python -m src.bootstrap.quota_admin grant <email> --days 90` and `… revoke <email>`.
+- `SubscriptionUpgradedEvent` was dropped with nothing in its place (nobody consumed it).
 
 ## Before publishing (credibility checklist)
 
@@ -85,4 +73,4 @@ Open points for the refactor:
 - [ ] A project email (e.g. contato@planteai.org) for contacts with providers and partners.
 - [ ] Emails to Kindwise (research license, T&C 17.3.3 and 17.6) and PlantNet (training with
       CC BY-SA images), once the maintainer wants to send them: questions, contacts and status in
-      `2026-10-19-provider-emails.md`.
+      [`provider-emails.md`](provider-emails.md).

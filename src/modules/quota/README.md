@@ -1,9 +1,9 @@
 # quota
 
-## Propósito
+## Purpose
 
 How much AI each user may spend, and how much the whole service may spend
-(`docs/decisions/2026-10-19-funding-and-quota.md`):
+(`docs/decisions/funding-and-quota.md`):
 
 - **Quota level per user:** `standard` for everyone; `extended`, granted by the maintainer on
   request, never for payment. There is no paid plan and no upgrade route.
@@ -15,7 +15,7 @@ All of it protects the providers' credits (Kindwise, Gemini), so it is real rule
 Out of scope: payment, and knowing whether the user exists. This is a base module; the identity owns
 the account, and here there is only the FK to `users`.
 
-## API pública
+## Public API
 
 `src.modules.quota` exports domain only:
 
@@ -41,7 +41,7 @@ The module has no routes. The composition builds it through `src.modules.quota.c
 maintainer's command is `src.bootstrap.quota_admin` (`grant`/`revoke`). The doubles for tests live
 in `tests/fakes.py`, with the real rules.
 
-## Decisões
+## Decisions
 
 - **No row = `standard` with a full quota.** Signing up does not call this module; the row is born
   on the first charge or grant.
@@ -73,9 +73,9 @@ in `tests/fakes.py`, with the real rules.
     counted (separate, degradable add-on).
   - Redis down fails closed (`ServiceUnavailableError`): no count, no paid call.
 
-## Erros
+## Errors
 
-| Código | Erro | HTTP | Quando |
+| Code | Error | HTTP | When |
 | :--- | :--- | :---: | :--- |
 | `PLANTE_4220_PLANT_LIMIT_REACHED` | `PlantLimitExceededError` | 403 | The active level (`extended` too) reached the garden's plant limit. `details`: `quota`, `current_count`, `max_allowed`. |
 | `PLANTE_4250_DAILY_QUOTA_EXCEEDED` | `DailyQuotaExceededError` | 429 | The active level's tokens for today (`extended` too) are not enough for the action; they renew the next day. `details`: `quota`, `used_today`, `daily_limit`. |

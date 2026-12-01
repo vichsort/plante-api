@@ -1,5 +1,5 @@
 """
-The maintainer's command for the extended quota (docs/decisions/2026-10-19-funding-and-quota.md).
+The maintainer's command for the extended quota (docs/decisions/funding-and-quota.md).
 It runs on the server with database access, so there is no HTTP route and no admin role:
 
     python -m src.bootstrap.quota_admin grant someone@school.org --days 90

@@ -1,158 +1,167 @@
-# ARCHITECTURE.md — Regras de arquitetura (PlantE API)
+# Architecture rules (PlantE API)
 
-> **PlantE API** é uma plataforma *open source* de identificação e gestão botânica para cultivo
-> residencial. Este documento diz **o que todo código precisa seguir**. O que é específico de um
-> módulo (propósito, decisões, erros) fica no `README.md` do módulo. O kernel comum está em
+> This document says **what all code must follow**. What belongs to one module (purpose,
+> decisions, errors) lives in that module's `README.md`; the common kernel is described in
 > `src/shared/README.md`.
 >
-> Quase toda regra daqui quebra o CI quando violada: import-linter, mypy, ruff e
-> `tests/architecture/`. As que dependem de revisão estão marcadas como tal.
+> Almost every rule here breaks CI when violated: import-linter, mypy, ruff and
+> `tests/architecture/`. The ones that rely on review are marked *(review)*.
 
 ---
 
-## 1. Princípios
+## 1. Principles
 
-1. **Monólito modular, hexagonal por dentro.** Um subdomínio por módulo (`src/modules/<nome>`).
-   Dentro de cada módulo, o domínio é puro e as dependências apontam para dentro: entradas (rotas,
-   tasks) → use cases → entidades/portas ← adapters. O que é muito parecido fica junto: módulo não
-   é um use case.
-2. **Domínio puro.** Só biblioteca padrão, `typing_extensions` e `structlog`. Nada de FastAPI,
-   SQLAlchemy, Pydantic, Celery, redis, httpx, PyJWT… (import-linter, inclusive por caminho indireto).
-3. **Injeção de dependências** (`dependency-injector`). Use case não instancia repositório nem
-   serviço: recebe portas. Cada módulo tem o próprio `container.py`; a composição
-   (`src/bootstrap`) junta os containers. Adapters não leem `Settings`: recebem valores primitivos
-   do container.
-4. **Transação pelo use case (Unit of Work).** O use case recebe um `uow` e trabalha dentro de
-   `async with self.uow as uow:`. Nada é gravado sem `await uow.commit()`, e o que não foi
-   confirmado é desfeito ao sair do bloco (inclusive com exceção).
-   - Eventos, e-mail, OTP e Redis acontecem **depois** do commit.
-   - Chamadas lentas (IA, armazenamento) ficam **fora** da transação: leitura curta → serviços externos →
-     escrita curta, relendo o que precisa (ex.: saldo de tokens).
-   - Um Postgres só, então uma transação física: o UoW de cada módulo é uma visão da mesma sessão,
-     e a fronteira entre módulos é garantida pelo import-linter, não por sessões separadas.
-   - Chamada de outro módulo que precisa de consistência forte (cobrar tokens, gravar a amostra
-     de treino) vai por um `service` dele, **na mesma transação** de quem chama. Evento assíncrono
-     só para o que pode chegar depois.
-5. **A balança.** Nem tudo vira porta ou abstração. Cada escolha pesa utilidade real, conforto,
-   preguiça e boa prática. A exceção deliberada é documentada no README do módulo, ou no
-   `pyproject.toml` quando é exceção de linter (*revisão*).
-6. **Extensão por adapter.** Integração nova (provedor de IA, e-mail…) entra como adapter de uma
-   porta existente, sem mexer na regra de negócio.
+1. **Modular monolith, hexagonal inside.** One subdomain per module (`src/modules/<name>`).
+   Inside a module the domain is pure and dependencies point inward: entries (routes, tasks) →
+   use cases → entities/ports ← adapters. Things that are very alike stay together: a module is
+   not a use case.
+2. **Pure domain.** Only the standard library, `typing_extensions` and `structlog`. No FastAPI,
+   SQLAlchemy, Pydantic, Celery, redis, httpx, PyJWT… (import-linter, indirect imports included).
+3. **Dependency injection** (`dependency-injector`). A use case never builds a repository or a
+   service: it receives ports. Each module has its own `container.py`; the composition
+   (`src/bootstrap`) joins the containers. Adapters do not read `Settings`: the container hands them
+   plain values.
+4. **The use case owns the transaction (Unit of Work).** A use case receives a `uow` and works
+   inside `async with self.uow as uow:`. Nothing is saved without `await uow.commit()`, and
+   whatever was not committed is rolled back when the block exits (on exceptions too).
+   - Events, email, codes and Redis happen **after** the commit.
+   - Slow calls (AI, storage) stay **outside** the transaction: short read → external services →
+     short write, reading again what it needs (e.g. the token balance).
+   - There is one Postgres, so one physical transaction: each module's UoW is a view of the same
+     session, and the boundary between modules is enforced by import-linter, not by separate
+     sessions.
+   - A call into another module that needs strong consistency (charging tokens, writing the
+     training sample) goes through one of its `services`, **in the caller's transaction**. Async
+     events are only for what may arrive later.
+5. **Balance.** Not everything becomes a port or an abstraction. Each choice weighs real use,
+   comfort, laziness and good practice. A deliberate exception is documented in the module's
+   README, or in `pyproject.toml` when it is a linter exception *(review)*.
+6. **Extension by adapter.** A new integration (AI provider, email…) is a new adapter for an
+   existing port, with no change to the business rules.
 
 ---
 
 ## 2. Layout
 
-### 2.1. Geral
+### 2.1. Overall
 
 ```
 src/
-  main.py          # cria o app
-  bootstrap/       # composição: settings, container raiz, Celery, app FastAPI, probes
-  shared/          # kernel e infraestrutura comuns (src/shared/README.md)
-  modules/<nome>/  # um subdomínio por pasta
-  workers/         # entrada do Celery (`celery -A src.workers`): só expõe o `celery_app`
+  main.py          # builds the app
+  bootstrap/       # composition: settings, root container, Celery, FastAPI app, probes
+  shared/          # common kernel and infrastructure (src/shared/README.md)
+  modules/<name>/  # one subdomain per folder
+  workers/         # Celery entry point (`celery -A src.workers`): only exposes `celery_app`
 tests/
-  testbed/         # fixtures de infraestrutura (Postgres, Redis, ambiente), plugin do pytest
-  e2e/             # caracterização ponta a ponta, atravessa módulos
-  architecture/    # as regras deste documento como testes
-  integration/ unit/ test_*.py  # da composição: schema e migrations, container, app, worker
-migrations/        # Alembic, único (um Postgres)
+  testbed/         # infrastructure fixtures (Postgres, Redis, environment), a pytest plugin
+  e2e/             # end-to-end characterization, across modules
+  architecture/    # the rules of this document as tests
+  integration/ unit/ test_*.py  # of the composition: schema and migrations, container, app, worker
+migrations/        # Alembic, a single one (one Postgres)
+docs/              # development, configuration, deployment and product decisions
 ```
 
-Módulos e kernel **nunca** importam a composição (`main`, `bootstrap`, `workers`): ela é quem os
-monta (import-linter).
+Modules and the kernel **never** import the composition (`main`, `bootstrap`, `workers`): the
+composition is what assembles them (import-linter).
 
-### 2.2. Template de módulo
+### 2.2. Module template
 
 ```
-src/modules/<nome>/
-  __init__.py        # barrel: a API pública do módulo (só domínio: tipos, services, portas, eventos)
-  README.md          # seções fixas, ver 2.3
-  container.py       # DI do módulo
+src/modules/<name>/
+  __init__.py        # barrel: the module's public API (domain only: types, services, ports, events)
+  README.md          # fixed sections, see 2.3
+  container.py       # the module's DI
   domain/
     entities/  value_objects/  policies/  ports/
-    services/        # chamados por outros módulos, dentro da transação de quem chama (sem commit)
-    use_cases/       # entradas com transação própria (commit)
+    services/        # called by other modules, inside the caller's transaction (no commit)
+    use_cases/       # entries with their own transaction (commit)
     events.py  exceptions.py
   adapters/
     persistence/{models,mappers,repositories}/
-    <tecnologia>/    # kindwise/, gemini/, redis/…
+    <technology>/    # kindwise/, gemini/, redis/…
   api/   router.py  schemas.py  [deps.py]
   workers/ tasks.py
   tests/ unit/  integration/  [contract/]  fakes.py  [conftest.py]
 ```
 
-- Nomes fixos. Pasta só existe se tiver conteúdo (nada de pasta só com `__init__.py`).
-  Conferido por `tests/architecture` (`test_module_layout`).
-- `shared` segue o mesmo esqueleto, com uma diferença: a borda HTTP dele é a do app inteiro.
-- Os fakes de uma porta ficam no módulo dono da porta, em `tests/fakes.py`, e os testes de quem usa
-  a porta os importam de lá (regra 3 de imports).
-- Todo pacote em `src` precisa de `__init__.py` (o import-linter não enxerga namespace packages;
-  `tests/test_packages.py` confere).
+- Fixed names. A folder exists only if it has content (no folder holding only `__init__.py`).
+  Checked by `tests/architecture` (`test_module_layout`).
+- `shared` follows the same skeleton, with one difference: its HTTP edge is the whole app's.
+- A port's fakes live in the module that owns the port, in `tests/fakes.py`, and the tests of the
+  modules that use the port import them from there (imports rule 3).
+- Every package in `src` needs an `__init__.py` (import-linter does not see namespace packages;
+  `tests/test_packages.py` checks).
 
-### 2.3. README de módulo
+### 2.3. Module README
 
-Seções obrigatórias (`tests/architecture` confere):
+Required sections (`tests/architecture` checks):
 
 ```markdown
-# <nome>
+# <name>
 
-## Propósito
-O que o módulo resolve e o que fica de fora.
+## Purpose
+What the module solves and what is out of scope.
 
-## API pública
-O que o barrel expõe e para quem (services, portas, tipos, eventos).
+## Public API
+What the barrel exposes and for whom (services, ports, types, events).
 
-## Decisões
-Escolhas específicas do módulo e o motivo, inclusive as exceções deliberadas (a balança).
+## Decisions
+Choices specific to the module and why, deliberate exceptions included (the balance).
 
-## Erros
-Todo código de erro que o módulo define, com quando ocorre e o status HTTP.
+## Errors
+Every error code the module defines, when it happens and its HTTP status.
 ```
 
 ---
 
 ## 3. Imports
 
-Conferidos pelo import-linter (`[tool.importlinter]` no `pyproject.toml`, `uv run lint-imports`)
-e por `tests/architecture` (`test_imports_go_through_barrels`).
+Checked by import-linter (`[tool.importlinter]` in `pyproject.toml`, `uv run lint-imports`) and
+by `tests/architecture` (`test_imports_go_through_barrels`).
 
-1. **Entre módulos, só a raiz:** `from src.modules.garden import GardenPlant`, nunca
-   `src.modules.garden.domain…`. A raiz exporta só o domínio público, para o domínio de quem
-   importa continuar puro.
-2. **A composição** (`src/main.py`, `src/bootstrap`) também pode importar `container`, `api` e
-   `workers` de cada módulo, para montar o app. Nunca `adapters` ou `domain` direto.
-   Os **testes** de um módulo também podem importar os dublês publicados por outro
-   (`src.modules.<x>.tests.fakes`), e nada mais do interior dele.
-3. **O shared se importa pela camada:** `src.shared.domain`, `src.shared.adapters`,
-   `src.shared.api`, `src.shared.workers`. O domínio de um módulo só usa `src.shared.domain`. Os
-   testes também podem importar os dublês das portas do shared (`src.shared.tests.fakes`).
-4. **Ninguém importa o barrel de um pacote que o contém** (ex.: um arquivo de
-   `src/modules/garden/domain/` importando `src.modules.garden`). Em Python isso gera import
-   circular e carrega tudo antes da hora. Dentro do módulo, importa-se o arquivo ou o barrel de uma
-   pasta irmã.
-5. **Barrels exportam explicitamente** (`__all__` ou reexport com `as`): o mypy estrito
-   (`no_implicit_reexport`) recusa o resto.
-6. **Camadas:**
-   - **Globais:** `main` → `workers` → `bootstrap` → `modules` → `shared`. Uma camada só importa
-     as de baixo.
-   - **Dentro de cada módulo:** `tests` → `api` | `workers` → `container` → `adapters` → `domain`.
-   - **Dentro do shared:** `tests` → `api` | `workers` → `adapters` → `domain`.
-   - As entradas (`api`, `workers`) recebem adapters pelo container, nunca importando-os direto.
-7. **Dependências entre módulos** (sem ciclo; contrato "Dependências entre módulos" do
-   import-linter):
+1. **Between modules, only the root:** `from src.modules.garden import GardenPlant`, never
+   `src.modules.garden.domain…`. The root exports only the public domain, so the importer's
+   domain stays pure.
+2. **The composition** (`src/main.py`, `src/bootstrap`) may also import each module's
+   `container`, `api` and `workers`, to assemble the app. Never `adapters` or `domain` directly.
+   A module's **tests** may also import the doubles another module publishes
+   (`src.modules.<x>.tests.fakes`), and nothing else from inside it.
+3. **The shared kernel is imported by layer:** `src.shared.domain`, `src.shared.adapters`,
+   `src.shared.api`, `src.shared.workers`. A module's domain only uses `src.shared.domain`. Tests
+   may also import the doubles of the kernel's ports (`src.shared.tests.fakes`).
+4. **Nobody imports the barrel of a package that contains them** (e.g. a file in
+   `src/modules/garden/domain/` importing `src.modules.garden`). In Python that is a circular
+   import and loads everything too early. Inside a module, import the file or a sibling folder's
+   barrel.
+5. **Barrels export explicitly** (`__all__` or a re-export with `as`): strict mypy
+   (`no_implicit_reexport`) refuses anything else.
+6. **Layers:**
+   - **Global:** `main` → `workers` → `bootstrap` → `modules` → `shared`. A layer only imports the
+     ones below it.
+   - **Inside each module:** `tests` → `api` | `workers` → `container` → `adapters` → `domain`.
+   - **Inside shared:** `tests` → `api` | `workers` → `adapters` → `domain`.
+   - Entries (`api`, `workers`) get adapters from the container, never by importing them.
+     import-linter only enforces this for `src.workers`; inside modules and shared the layers
+     allow `api`/`workers` to import `adapters`, so here the rule relies on review. Deliberate
+     exceptions:
+     - `src/shared/api/images.py`: the signed-link route exists only for local storage. It gets
+       the instance from the container but needs the concrete type (`LocalImageStorage`) and its
+       constants (`IMAGES_PATH`, `CONTENT_TYPE`).
+     - `TaskCall` (`src.shared.adapters`), returned by a module's `route_event`: it is a value (a
+       task name and its arguments), not an adapter doing I/O.
+7. **Dependencies between modules** (no cycles; import-linter's "Dependências entre módulos"
+   contract):
 
    ```
    health · achievements
    garden
    identification
-   identity · quota · catalog · training      (base: não importam módulo)
+   identity · quota · catalog · training      (base: import no module)
    ```
 
 ---
 
-## 4. Erros
+## 4. Errors
 
 - Every error inherits from `PlantEError` (`src.shared.domain`), which is abstract: each subclass
   sets `code` and `status_code`, and the shared HTTP handler turns it into the `ApiResponse`
@@ -168,7 +177,7 @@ e por `tests/architecture` (`test_imports_go_through_barrels`).
     | :---: | :---: | :--- | :---: |
     | 4 | 0 | invalid request | 400, 405, 413, 422 |
     | 4 | 1 | authentication | 401 |
-    | 4 | 2 | permission or plan | 403 |
+    | 4 | 2 | permission or quota | 403 |
     | 4 | 3 | not found | 404 |
     | 4 | 4 | conflict or state | 409 |
     | 4 | 5 | limit | 429 |
@@ -182,94 +191,92 @@ e por `tests/architecture` (`test_imports_go_through_barrels`).
   token or sign in again".
 - **A code is unique in the whole project.** From `v0.2.0` on, a published code never changes
   meaning and is never reused.
-- **The catalog lives next to the code:** the `## Erros` section of the shared README (common and
+- **The catalog lives next to the code:** the `## Errors` section of the shared README (common and
   handler errors) and of each module's README (its own).
 - **`tests/architecture` checks** that every code follows the format and agrees with its
   `status_code` and module, is unique, is documented in its README, and is raised or declared
   somewhere (a dead error fails the build).
 - **Errors declared per use case:** each use case lists in `raises` the errors it can raise:
-  - the `raise` statements of its own file are checked by a test;
-  - the ones that come from policies, entities and ports are listed by hand (*review*).
+  - the `raise` statements in its own file are checked by a test;
+  - the ones that come from policies, entities and ports are listed by hand *(review)*.
 
-  The routes document OpenAPI with `error_responses(*UseCase.raises)`.
+  Routes document them in OpenAPI with `error_responses(*UseCase.raises)`.
 
 ---
 
 ## 5. Workers (Celery)
 
-- Task que chama código assíncrono usa `@run_async` (`src.shared.workers`).
-- **Task de módulo** (`workers/tasks.py`): `@shared_task`, e as dependências entram por wiring
-  (`Provide[<Modulo>Container.x]` com `@inject`), porque o módulo não pode importar o container raiz.
-  - A composição liga os containers às tasks em `src/bootstrap/wiring.py` (o mesmo `wire` do app).
-  - O worker carrega `src/bootstrap/worker.py`, que zera os singletons depois de cada task: cada
-    task roda num event loop novo, e o cliente do Redis fica preso ao loop em que nasceu.
-  - Os testes passam as dependências direto na chamada.
-- **Evento → task:** cada módulo entrega uma `EventRoute` (em `workers`), e a composição as passa
-  ao `CeleryPublisher` (`src.shared.adapters`). O publisher manda pelo nome da task, sem importar o
-  worker.
-- Payload da task entra por um modelo Pydantic (vem da fila, de fora do processo).
-- Subir: `celery -A src.workers worker` e, para as agendadas, `celery -A src.workers beat`
-  (**uma instância só**). Todo módulo com tasks entra no `include` do `celery_app`
-  (`src/bootstrap/celery_config.py`); um teste confere que as tasks publicadas e agendadas estão
-  registradas.
+- A task that calls async code uses `@run_async` (`src.shared.workers`).
+- **Module tasks** (`workers/tasks.py`) are `@shared_task`, and their dependencies come by wiring
+  (`Provide[<Module>Container.x]` with `@inject`), because a module cannot import the root
+  container.
+  - The composition wires the containers to the tasks in `src/bootstrap/wiring.py` (the same
+    `wire` as the app).
+  - The worker loads `src/bootstrap/worker.py`, which resets the singletons after each task: each
+    task runs in a new event loop, and the Redis client is bound to the loop it was born in.
+  - Tests pass the dependencies directly in the call.
+- **Event → task:** each module hands over an `EventRoute` (in `workers`), and the composition
+  passes them to the `CeleryPublisher` (`src.shared.adapters`). The publisher sends by task name,
+  without importing the worker.
+- Task arguments come in through a Pydantic model (they come from the queue, outside the process).
+- Running: `celery -A src.workers worker` and, for scheduled tasks, `celery -A src.workers beat`
+  (**one instance only**). Every module with tasks goes in `celery_app`'s `include`
+  (`src/bootstrap/celery_config.py`); a test checks that published and scheduled tasks are
+  registered.
 
 ---
 
-## 6. Tipagem estrita
+## 6. Strict typing
 
-`Any` é proibido: nem escrito (`disallow_any_explicit` + ruff `ANN401`), nem vindo de expressões
-ou decorators (`disallow_any_expr`, `disallow_any_decorated`). `cast` e `# type: ignore` não
-silenciam o checker.
+`Any` is forbidden: neither written (`disallow_any_explicit` + ruff `ANN401`) nor coming from
+expressions or decorators (`disallow_any_expr`, `disallow_any_decorated`). `cast` and
+`# type: ignore` do not silence the checker.
 
-- **Pydantic nas bordas, dataclasses no domínio.**
-  - Pydantic: o que vem de fora do processo (respostas dos provedores, claims do JWT, valores do
-    Redis, argumentos de tasks, corpo das requisições).
-  - Dataclass tipada: o que nasce dentro dele (entidades, value objects, DTOs das portas, saídas
-    dos use cases).
-  - O domínio não depende do Pydantic.
-- **IDs:** um `NewType` sobre `UUID` por entidade, gerado pelo domínio na criação (nunca pelo
-  banco). `UserId` fica no kernel; os outros, no módulo dono.
-- **JSON opaco:** `JsonValue` / `JsonObject` (`src.shared.domain`). Quem precisa ler um campo usa
-  um modelo próprio na borda, não navega no JSON.
-- **Origens** são `Literal`; enums de texto são `StrEnum`.
-- **Cola de biblioteca:** módulos que falam com bibliotecas tipadas com `Any` (SQLAlchemy ORM,
-  decorators do FastAPI/dependency_injector/Celery, redis-py, google-genai, PyJWT) ficam numa lista
-  fechada no `pyproject.toml`, com o motivo de cada um.
-  - Neles só a checagem de expressões/decorators é desligada (`Any` escrito continua proibido).
-  - Cada biblioteca fica isolada no menor módulo possível (ex.: `RedisClient`, `GeminiClient`,
+- **Pydantic at the edges, dataclasses in the domain.**
+  - Pydantic: whatever comes from outside the process (provider answers, JWT claims, Redis values,
+    task arguments, request bodies).
+  - Typed dataclasses: whatever is born inside it (entities, value objects, port DTOs, use case
+    outputs).
+  - The domain does not depend on Pydantic.
+- **IDs:** one `NewType` over `UUID` per entity, generated by the domain on creation (never by the
+  database). `UserId` lives in the kernel; the others in their owning module.
+- **Opaque JSON:** `JsonValue` / `JsonObject` (`src.shared.domain`). Whoever needs to read a field
+  uses a model of its own at the edge instead of walking the JSON.
+- **Origins** are `Literal`s; text enums are `StrEnum`s.
+- **Library glue:** modules that talk to libraries typed with `Any` (SQLAlchemy ORM, the
+  FastAPI/dependency_injector/Celery decorators, redis-py, google-genai, PyJWT) are in a closed
+  list in `pyproject.toml`, each with its reason.
+  - Only the expression/decorator checks are off in them (written `Any` is still forbidden).
+  - Each library is isolated in the smallest possible module (e.g. `RedisClient`, `GeminiClient`,
     `JwtTokenService`).
-- Testes (`src/**/tests`, `tests/`) ficam fora do mypy estrito; o ruff vale para todos.
+- Tests (`src/**/tests`, `tests/`) are outside strict mypy; ruff applies to everything.
 
 ---
 
-## 7. Testes
+## 7. Tests
 
-- **Onde:**
-  - os de um módulo, em `src/modules/<nome>/tests/` (fora da imagem Docker);
-  - os que atravessam módulos, em `tests/e2e/`;
-  - as regras de arquitetura, em `tests/architecture/`.
-- **Testbed** (`tests/testbed`, carregado pelo `conftest.py` da raiz):
-  - Postgres real com o schema das migrations e transação desfeita por teste; Redis real, limpo
-    por teste;
-  - variáveis de ambiente falsas;
-  - sem Docker, esses testes são pulados localmente e falham no CI.
-- **AAA obrigatório** nos testes dos módulos e nos ponta a ponta:
-  - `# Arrange` (opcional), `# Act` e `# Assert`, nessa ordem;
-  - `# Act & Assert` vale pelos dois (ex.: `pytest.raises`);
-  - conferido por `tests/architecture`;
-  - os da composição em `tests/` (fora do `e2e/`) ainda ficam de fora.
-- **Prefira infraestrutura real** (testcontainers) a mock quando o comportamento depende de banco
-  ou Redis. Todo bug corrigido ganha um teste que falharia antes (*revisão*).
-- **Contrato com os provedores reais:** fora do padrão e do CI, porque gasta créditos
-  (`uv run pytest -m contract`).
+- **Where:**
+  - a module's tests in `src/modules/<name>/tests/` (left out of the Docker image);
+  - tests across modules in `tests/e2e/`;
+  - the architecture rules in `tests/architecture/`.
+- **Testbed** (`tests/testbed`, loaded by the root `conftest.py`):
+  - a real Postgres with the migrations' schema and a transaction rolled back per test; a real
+    Redis, flushed per test;
+  - fake environment variables;
+  - without Docker these tests are skipped locally and fail in CI.
+- **AAA is required** in module and end-to-end tests:
+  - `# Arrange` (optional), `# Act` and `# Assert`, in that order;
+  - `# Act & Assert` counts as both (e.g. `pytest.raises`);
+  - checked by `tests/architecture`;
+  - the composition's tests in `tests/` (outside `e2e/`) are still exempt.
+- **Prefer real infrastructure** (testcontainers) to mocks when behavior depends on the database
+  or Redis. Every fixed bug gets a test that would have failed before *(review)*.
+- **Contract tests against the real providers:** outside the default run and CI, because they
+  spend credits (`uv run pytest -m contract`).
 
 ---
 
-## 8. Checklist (o CI roda os quatro em todo push e PR)
+## 8. Checklist
 
-```bash
-uv run pytest                          # inclui tests/architecture; Postgres e Redis via Docker
-uv run ruff check src tests migrations conftest.py
-uv run mypy
-uv run lint-imports
-```
+CI runs the four commands in [docs/development.md](docs/development.md#checks) on every push and
+pull request: pytest, ruff, mypy and import-linter.

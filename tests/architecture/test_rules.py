@@ -5,16 +5,16 @@ from tests.architecture import rules
 
 GOOD_README = """# Garden
 
-## Propósito
-Plantas do usuário.
+## Purpose
+The user's plants.
 
-## API pública
+## Public API
 `GardenPlant`.
 
-## Decisões
-Nenhuma ainda.
+## Decisions
+None yet.
 
-## Erros
+## Errors
 - `PLANTE_4530_PLANT_NOT_FOUND`
 """
 
@@ -85,16 +85,16 @@ def test_layout_flags_unknown_names_and_empty_folders(tmp_path: Path) -> None:
 
 def test_readme_needs_every_section(tmp_path: Path) -> None:
     # Arrange
-    module = _module(tmp_path, {"README.md": "# Garden\n\n## Propósito\nx\n"})
+    module = _module(tmp_path, {"README.md": "# Garden\n\n## Purpose\nx\n"})
 
     # Act
     violations = rules.readme_violations(module)
 
     # Assert
     assert violations == [
-        "garden/README.md: falta a seção '## API pública'",
-        "garden/README.md: falta a seção '## Decisões'",
-        "garden/README.md: falta a seção '## Erros'",
+        "garden/README.md: section '## Public API' is missing",
+        "garden/README.md: section '## Decisions' is missing",
+        "garden/README.md: section '## Errors' is missing",
     ]
 
 
@@ -111,7 +111,7 @@ def test_every_error_of_the_module_is_documented(tmp_path: Path) -> None:
     violations = rules.undocumented_errors(module)
 
     # Assert
-    assert violations == ["garden: PlantLimitExceededError (PLANTE_4220_PLANT_LIMIT_REACHED) não aparece em '## Erros' do README"]
+    assert violations == ["garden: PlantLimitExceededError (PLANTE_4220_PLANT_LIMIT_REACHED) is not in the README's '## Errors'"]
 
 
 def test_error_codes_are_unique_but_inheriting_a_code_is_fine(tmp_path: Path) -> None:

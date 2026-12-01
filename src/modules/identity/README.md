@@ -1,84 +1,87 @@
 # identity
 
-## Propósito
+## Purpose
 
-Quem é o usuário e como ele entra: cadastro, verificação do e-mail por código, login, sessão (JWT),
-troca de e-mail e de senha, e a localização do perfil.
+Who the user is and how they get in: sign-up, email verification by code, login, the session
+(JWT), changing email and password, and the profile's location.
 
-Fica de fora:
-- cota de tokens (quota);
-- conquistas (achievements);
-- a autenticação das rotas dos outros módulos (`CurrentUserId`, no shared). O identity só emite e
-  valida os tokens; o kernel pergunta o dono pela porta `IAccessTokenVerifier`, que o
-  `JwtTokenService` implementa.
+Out of scope:
+- the token quota (quota);
+- achievements (achievements);
+- authenticating the other modules' routes (`CurrentUserId`, in shared). Identity only issues and
+  validates the tokens; the kernel asks for the owner through the `IAccessTokenVerifier` port,
+  which `JwtTokenService` implements.
 
-## API pública
+## Public API
 
-`src.modules.identity` exporta só domínio:
+`src.modules.identity` exports domain only:
 
-- **`IUserDirectory`**: o que os outros módulos podem saber do usuário, sem ver a conta
-  (credenciais e e-mail ficam aqui):
-  - `region_of(user_id)`: país e estado do perfil (identificação e saúde gravam a região no treino);
-  - `ensure_exists(user_id)`: confere que a conta existe;
+- **`IUserDirectory`**: what other modules may know about the user without seeing the account
+  (credentials and email stay here):
+  - `region_of(user_id)`: the profile's country and state (identification and health save the
+    region with the training sample);
+  - `ensure_exists(user_id)`: checks the account exists;
   - `ensure_accepted_terms(user_id)`: the user accepted the terms in force (before the photo goes
     out).
 
-  Os dois lançam `UserNotFoundError` (do kernel) e leem dentro da transação de quem chama, se houver.
-- **Tipos:** `UserLocation`, o evento `UserRegisteredEvent` e o erro `TermsNotAcceptedError`.
+  They raise `UserNotFoundError` (from the kernel) for a missing account and read inside the
+  caller's transaction, if any.
+- **Types:** `UserLocation`, the `UserRegisteredEvent` event and the `TermsNotAcceptedError` error.
 
-A composição monta o módulo por:
+The composition builds the module through:
 - `container` (`IdentityContainer`);
-- `api` (rotas `/auth/*`, `/terms` e `/profile/email|password|location|terms`);
-- `workers` (a task `notification.send_verification_email` e a rota evento → task, `route_event`).
+- `api` (the routes `/auth/*`, `/terms` and `/profile/email|password|location|terms`);
+- `workers` (the `notification.send_verification_email` task and the event → task route,
+  `route_event`).
 
-O dublê do diretório para testes fica em `tests/fakes.py` (`FakeUserDirectory`), junto com as
-portas em memória dos testes daqui.
+The directory's test double lives in `tests/fakes.py` (`FakeUserDirectory`), with the in-memory
+ports of the tests here.
 
-## Decisões
+## Decisions
 
-- **Conta:**
-  - Todo usuário nasce `pending_verification` (ou já verificado, com a verificação desligada;
-    abaixo). O cadastro não cria nada em `quotas`: quem não tem linha lá tem a cota `standard`.
-  - E-mail na forma canônica (`normalize_email`: sem espaços nas pontas, em minúsculas) no
-    cadastro, no login e na troca. O banco garante com o CHECK `ck_users_email_normalized`.
-  - **Senha forte** (`PasswordPolicy`: 8+ caracteres, uma maiúscula, um número) no cadastro e na troca.
-    At most 72 bytes (bcrypt's limit; an accented letter counts as 2): a longer one is refused on
-    sign-up and change, and simply does not match on login.
-  - **Exclusão definitiva** (`DELETE /profile`, senha no corpo, nunca na query): sem soft delete,
-    porque guardar o e-mail de quem pediu para sair é guardar dado pessoal (LGPD).
-    - A linha do usuário sai, e o banco leva jardim, identificações, diagnósticos, plano e
-      conquistas (`CASCADE`). O treino não aponta para o usuário e fica.
-    - O e-mail fica livre na hora: o mesmo endereço cria uma conta nova.
-    - O refresh é revogado; o access morre sozinho em minutos (e não acha mais o usuário).
-    - As fotos saem depois do commit (`IImageStorage.delete_user_images`, que apaga o prefixo do
-      usuário). Se o armazenamento falhar, a conta sai mesmo assim e o log `account.photos_not_deleted` diz qual
-      prefixo limpar à mão.
-    - The photos go before the refresh is revoked: with Redis down, the session stays (logged as
+- **Account:**
+  - Every user is born `pending_verification` (or already verified, with verification off; see
+    below). Sign-up creates nothing in `quotas`: a user with no row there has the `standard` quota.
+  - Email in canonical form (`normalize_email`: trimmed, lowercase) on sign-up, login and change.
+    The database enforces it with the `ck_users_email_normalized` CHECK.
+  - **Strong password** (`PasswordPolicy`: 8+ characters, one uppercase letter, one digit) on
+    sign-up and change. At most 72 bytes (bcrypt's limit; an accented letter counts as 2): a
+    longer one is refused on sign-up and change, and simply does not match on login.
+  - **Permanent deletion** (`DELETE /profile`, password in the body, never in the query): no soft
+    delete, because keeping the email of someone who asked to leave is keeping personal data
+    (LGPD).
+    - The user's row goes, and the database takes the garden, identifications, diagnoses, quota
+      and achievements with it (`CASCADE`). Training does not point to the user and stays.
+    - The email is free at once: the same address can create a new account.
+    - The refresh token is revoked; the access token dies on its own within minutes (and no
+      longer finds the user).
+    - Photos go after the commit (`IImageStorage.delete_user_images`, which deletes the user's
+      prefix). If storage fails, the account goes anyway and the log
+      `account.photos_not_deleted` says which prefix to clean by hand.
+    - Photos go before the refresh is revoked: with Redis down, the session stays (logged as
       `account.session_not_revoked`), but the photos never do.
-- **Código de verificação:** `PLA-XXX-C-XXX`, com dígito verificador. Fica 15 minutos no Redis.
-  - É enviado pela task do Celery depois do commit do cadastro.
-  - Uma nova tentativa da task reaproveita o código ainda válido: o e-mail que chegar tem sempre o
-    código aceito.
-  - Every code email goes through that task (sign-up, resend, email change), never inside the
-    request: a mail outage is retried (3 times, with backoff) instead of answering a 500. The task
-    first checks the account still waits for a code at that address (`User.awaits_code_at`), so a
-    late one (a retry, a worker that was down) never mails the current code to an address the
-    account moved on from.
+- **Verification code:** `PLA-XXX-C-XXX`, with a check digit. It lives 15 minutes in Redis.
+  - Every code email goes through the Celery task after the commit (sign-up, resend, email
+    change), never inside the request: a mail outage is retried (3 times, with backoff) instead of
+    answering a 500. The task first checks the account still waits for a code at that address
+    (`User.awaits_code_at`), so a late one (a retry, a worker that was down) never mails the
+    current code to an address the account moved on from.
+  - A retry of the task reuses the code while it is valid: whichever email arrives carries the
+    accepted code.
   - **Resend** (`POST /auth/resend-verification`, email + password): for an account that did not
     confirm in time. The password proves the address is the caller's, so the answer carries the
     `user_id` that `/auth/verify-email` asks for; a wrong password and an unknown email give the
-    same 400 as the login. The task sends the active code again (a new one only after it expired), at
-    most once a minute per account (`claim_send_slot`, SET NX in Redis): within that minute the
-    answer is the same and no email goes out. A verified account, or verification off, gets no
-    email. Rate limit: sensitive, by IP.
+    same 400 as the login. The task sends the active code again (a new one only after it
+    expired), at most once a minute per account (`claim_send_slot`, SET NX in Redis): within that
+    minute the answer is the same and no email goes out. A verified account, or verification off,
+    gets no email. Rate limit: sensitive, by IP.
   - The same one-minute cooldown holds for the email change (`CODE_EMAIL_COOLDOWN_SECONDS`): a
     second `PATCH /profile/email` within it is a 429 (`PLANTE_4050`) and changes nothing.
-  - **Attempts:** at most 5 per code (`MAX_CODE_ATTEMPTS`), counted in Redis before comparing,
-    so parallel guesses do not get past it. The fifth wrong one discards the code and answers
-    `PLANTE_4104` (as does any guess counted past the limit, even the right code): the client
-    asks for a new code (resend, at most once a minute). After that, the old code is simply gone
-    (`PLANTE_4101`, like an expired one).
-    The digits come from `secrets`, not `random`.
+  - **Attempts:** at most 5 per code (`MAX_CODE_ATTEMPTS`), counted in Redis before comparing, so
+    parallel guesses do not get past it. The fifth wrong one discards the code and answers
+    `PLANTE_4104` (as does any guess counted past the limit, even the right code): the client asks
+    for a new code (resend, at most once a minute). After that, the old code is simply gone
+    (`PLANTE_4101`, like an expired one). The digits come from `secrets`, not `random`.
 - **Email verification can be off** (`EMAIL_VERIFICATION_REQUIRED=false`), while there is no
   provider to send the code:
   - the account is born verified and no code goes out (`UserRegisteredEvent.requires_verification`
@@ -109,45 +112,45 @@ portas em memória dos testes daqui.
   included, so it is for development or for verification off; `smtp` is any provider (Resend,
   Brevo...), the standard library's client in a thread; `ses` is AWS. Same text in all
   (`adapters/email/messages.py`). Only the chosen one is built.
-- **Tokens:** access de 15 minutos, refresh de 30 dias, um refresh por usuário (login novo derruba a
-  sessão anterior). Uma sessão só é decisão, não limitação: sessões por aparelho foram descartadas
-  (2026-10-19).
-  - O refresh **rotaciona**: cada uso devolve um refresh novo. Reusar um refresh já trocado revoga
-    a sessão (sinal de roubo). Efeito aceito: um retry do app também derruba.
-  - Todo token tem `jti`, então dois emitidos no mesmo segundo nunca são iguais.
+- **Tokens:** a 15-minute access token, a 30-day refresh token, one refresh per user (a new login
+  ends the previous session). One session is a decision, not a limitation: sessions per device
+  were discarded (`docs/decisions/discarded-ideas.md`).
+  - The refresh **rotates**: each use returns a new one. Reusing a refresh already exchanged
+    revokes the session (a sign of theft). Accepted side effect: an app retry also logs out.
+  - Every token has a `jti`, so two issued in the same second are never equal.
   - **Changing the password or the email does not revoke the session** (decided 2026-12-01). With
     one session per user, rotation and reuse detection, a stolen refresh already dies: whoever
-    uses the old token after the other rotated it revokes the session, and any new login
-    replaces the refresh. Changing the password needs the app active, which refreshes and
-    triggers that. Revoking would only log the user out right after the change.
-  - **O logout revoga só o refresh.** O access é JWT sem estado e vale até expirar (no máximo 15
-    minutos). Uma lista de bloqueio no Redis custaria uma consulta por requisição, para cobrir uma
-    janela curta.
-- **Troca de e-mail** (`PATCH /profile/email`): o endereço novo fica pendente (`pending_email`) e
-  recebe um código; o e-mail atual continua entrando.
+    uses the old token after the other rotated it revokes the session, and any new login replaces
+    the refresh. Changing the password needs the app active, which refreshes and triggers that.
+    Revoking would only log the user out right after the change.
+  - **Logout revokes only the refresh.** The access token is a stateless JWT and holds until it
+    expires (15 minutes at most). A blocklist in Redis would cost a lookup per request to cover a
+    short window.
+- **Email change** (`PATCH /profile/email`): the new address stays pending (`pending_email`) and
+  receives a code; the current email keeps working.
   - Each change saves a new code before the task emails it: a code sent earlier (to the sign-up
     address, or to another change) must not confirm this address.
-  - `POST /auth/verify-email` com esse código confirma a troca.
-  - Se outra conta tiver ficado com o endereço nesse meio-tempo, 409.
-- **Tasks sem o container raiz.** A task recebe as dependências por wiring
-  (`Provide[IdentityContainer.x]`); a composição liga o container (`src/bootstrap/wiring.py`), e os
-  testes podem passá-las direto.
-- **Estado normalizado.** O `UserLocation` põe a sigla em maiúsculas ("sp" → "SP") e o nome com
-  inicial maiúscula, menos os conectivos ("rio grande do sul" → "Rio Grande do Sul"). Antes o
-  `title()` transformava "SP" em "Sp", inclusive na região que vai ao treino.
+  - `POST /auth/verify-email` with that code confirms the change.
+  - If another account took the address meanwhile, 409.
+- **Tasks without the root container.** The task receives its dependencies by wiring
+  (`Provide[IdentityContainer.x]`); the composition wires the container
+  (`src/bootstrap/wiring.py`), and tests can pass them directly.
+- **Normalized state.** `UserLocation` uppercases the abbreviation ("sp" → "SP") and capitalizes
+  the name except for connectives ("rio grande do sul" → "Rio Grande do Sul"). `title()` used to
+  turn "SP" into "Sp", including in the region sent to training.
 
-## Erros
+## Errors
 
-| Código | Erro | HTTP | Quando |
+| Code | Error | HTTP | When |
 | :--- | :--- | :---: | :--- |
-| `PLANTE_4100_WEAK_PASSWORD` | `WeakPasswordError` | 400 | Senha (cadastro ou troca) fora da `PasswordPolicy`, ou nova senha igual à atual. |
-| `PLANTE_4101_INVALID_VERIFICATION_CODE` | `InvalidVerificationCodeError` | 400 | Código fora do formato, expirado ou diferente do enviado. |
-| `PLANTE_4102_WRONG_CREDENTIALS` | `InvalidCredentialsError` | 400 | Login com e-mail ou senha errados (mesma resposta para os dois), ou senha atual incorreta ao trocar e-mail ou senha. Não é 401: a sessão continua válida. |
-| `PLANTE_4103_CAPTCHA_FAILED` | `CaptchaFailedError` | 400 | Cadastro sem token de captcha, ou com um inválido, expirado ou já usado (com o captcha ligado). Checado antes de tudo: o robô não descobre nem se o e-mail existe. |
-| `PLANTE_4104_TOO_MANY_CODE_ATTEMPTS` | `TooManyCodeAttemptsError` | 400 | Quinta tentativa errada no mesmo código (ou qualquer uma além do limite, mesmo a certa): o código foi descartado; peça outro (`POST /auth/resend-verification`, ou a troca de e-mail de novo). |
-| `PLANTE_4120_EMAIL_NOT_VERIFIED` | `EmailNotVerifiedError` | 403 | Login com a senha certa, mas e-mail ainda não verificado. |
-| `PLANTE_4121_TERMS_NOT_ACCEPTED` | `TermsNotAcceptedError` | 403 | Cadastro sem aceitar a versão vigente dos termos, aceite de outra versão (`POST /profile/terms`), ou identificação/diagnóstico de quem não aceitou a vigente. `details`: `current_version`. |
-| `PLANTE_4140_EMAIL_ALREADY_IN_USE` | `EmailAlreadyInUseError` | 409 | E-mail já usado por outra conta (cadastro ou troca de e-mail). |
+| `PLANTE_4100_WEAK_PASSWORD` | `WeakPasswordError` | 400 | A password (sign-up or change) outside `PasswordPolicy`, or a new password equal to the current one. |
+| `PLANTE_4101_INVALID_VERIFICATION_CODE` | `InvalidVerificationCodeError` | 400 | A code in the wrong format, expired or different from the one sent. |
+| `PLANTE_4102_WRONG_CREDENTIALS` | `InvalidCredentialsError` | 400 | Login with a wrong email or password (the same answer for both), or a wrong current password when changing email or password. Not a 401: the session is still valid. |
+| `PLANTE_4103_CAPTCHA_FAILED` | `CaptchaFailedError` | 400 | Sign-up without a captcha token, or with one that is invalid, expired or already used (with the captcha on). Checked first: a bot cannot even learn whether the email exists. |
+| `PLANTE_4104_TOO_MANY_CODE_ATTEMPTS` | `TooManyCodeAttemptsError` | 400 | The fifth wrong attempt on the same code (or any past the limit, even the right one): the code was discarded; ask for another (`POST /auth/resend-verification`, or the email change again). |
+| `PLANTE_4120_EMAIL_NOT_VERIFIED` | `EmailNotVerifiedError` | 403 | Login with the right password, but the email is not verified yet. |
+| `PLANTE_4121_TERMS_NOT_ACCEPTED` | `TermsNotAcceptedError` | 403 | Sign-up without accepting the terms in force, accepting another version (`POST /profile/terms`), or identification/diagnosis by someone who has not accepted the current one. `details`: `current_version`. |
+| `PLANTE_4140_EMAIL_ALREADY_IN_USE` | `EmailAlreadyInUseError` | 409 | The email is already used by another account (sign-up or email change). |
 
-Token ausente, inválido ou expirado (inclusive o refresh) responde `PLANTE_4010_UNAUTHORIZED`, e
-conta inexistente responde `PLANTE_4031_USER_NOT_FOUND` (erros do kernel).
+A missing, invalid or expired token (refresh included) answers `PLANTE_4010_UNAUTHORIZED`, and a
+missing account answers `PLANTE_4031_USER_NOT_FOUND` (kernel errors).

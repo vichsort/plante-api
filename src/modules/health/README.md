@@ -1,84 +1,91 @@
 # health
 
-## Propósito
+## Purpose
 
-O diagnóstico de saúde de uma planta do jardim a partir de uma foto: analisa os sintomas (Kindwise),
-classifica a severidade (`healthy`, `low`, `moderate`, `high`, `critical`), sugere um plano de
-recuperação (Gemini, quando a planta parece doente e o saldo permite) e grava duas coisas sem
-ligação de volta entre elas:
-- o **diagnóstico** (`HealthRecord`, histórico do usuário, dado pessoal, apagado com ele e com a
-  planta), que recebe o feedback;
-- a **amostra de treino de saúde** anônima, pelo `ITrainingRecorder` do training.
+The health diagnosis of a garden plant from a photo: it analyzes the symptoms (Kindwise), rates
+the severity (`healthy`, `low`, `moderate`, `high`, `critical`), suggests a recovery plan (Gemini,
+when the plant looks sick and the balance allows) and saves two things with no link back between
+them:
+- the **diagnosis** (`HealthRecord`, the user's history, personal data deleted with the user and
+  with the plant), which receives the feedback;
+- the anonymous **health training sample**, through training's `ITrainingRecorder`.
 
-Fica de fora:
-- a planta (garden, pelo `IPlantLookup`): só se diagnostica planta que está no jardim do usuário;
-- a cota de tokens e o limite diário do serviço (quota, pelo `ITokenWallet` e pelo `IProviderBudget`);
-- a região do usuário para o treino (identity, pelo `IUserDirectory`);
-- o vocabulário do dataset (`HealthSeverity`, `HealthSource`, `HealthSignals`) e o feedback, que
-  são do training.
+Out of scope:
+- the plant (garden, through `IPlantLookup`): only a plant in the user's garden can be diagnosed;
+- the token quota and the service's daily limit (quota, through `ITokenWallet` and
+  `IProviderBudget`);
+- the user's region for training (identity, through `IUserDirectory`);
+- the dataset vocabulary (`HealthSeverity`, `HealthSource`, `HealthSignals`) and the feedback,
+  which belong to training.
 
-## API pública
+## Public API
 
-`src.modules.health` exporta só domínio: `HealthRecord`, `HealthRecordId` e
-`HealthRecordNotFoundError`. Nenhum módulo usa o health hoje (está no topo das dependências, ao
-lado do achievements).
+`src.modules.health` exports domain only: `HealthRecord`, `HealthRecordId` and
+`HealthRecordNotFoundError`. No module uses health today (top of the dependencies, next to
+achievements).
 
-A composição monta o módulo por:
-- `container` (`HealthContainer`), que recebe da raiz o `KindwiseClient` e o breaker do Kindwise
-  (os mesmos da identificação) e a chave do Gemini;
-- `api` (rotas `POST /diagnose`, `POST /diagnose/{id}/feedback` e `GET /diagnose/history/{user_plant_id}`).
+The composition builds the module through:
+- `container` (`HealthContainer`), which receives from the root the `KindwiseClient` and the
+  Kindwise breaker (the same as identification's) and the Gemini key;
+- `api` (the routes `POST /diagnose`, `POST /diagnose/{id}/feedback` and
+  `GET /diagnose/history/{user_plant_id}`).
 
-## Decisões
+## Decisions
 
-- **Diagnosticar** (`POST /diagnose`, `user_plant_id` e a foto; `latitude`/`longitude` opcionais):
-  - Leitura curta antes dos provedores: a região do usuário, a planta (404 se não é dele) e o saldo
-    (`ensure_can_diagnose`; sem tokens, nada é enviado aos provedores).
-  - A foto vai sem metadados (`IImageSanitizer`) ao Kindwise (`/health_assessment`).
-  - **Gemini complementar:** só quando a probabilidade de saúde do Kindwise fica abaixo de **0,5** e
-    o saldo cobre o token extra (`can_enrich_diagnosis`). Se o Gemini falhar, o diagnóstico sai só
-    com o Kindwise (log `diagnose.enrichment_unavailable`). O limiar é regra de saúde, não de plano.
+- **Diagnosing** (`POST /diagnose`, `user_plant_id` and the photo; optional `latitude`/`longitude`):
+  - A short read before the providers: the user's region, the plant (404 if it is not theirs) and
+    the balance (`ensure_can_diagnose`; without tokens nothing is sent to the providers).
+  - The photo goes to Kindwise (`/health_assessment`) without metadata (`IImageSanitizer`).
+  - **Gemini add-on:** only when Kindwise's health probability is below **0.5** and the balance
+    covers the extra token (`can_enrich_diagnosis`). If Gemini fails, the diagnosis is Kindwise's
+    alone (log `diagnose.enrichment_unavailable`). The threshold is a health rule, not a quota one.
     Both tokens are reserved before their calls (quota README): the extra one is refunded if
     Gemini fails, and if another request spent it meanwhile the diagnosis is Kindwise only.
-  - A vitalidade vem do Gemini, se houve complemento; senão, é a probabilidade de saúde do
-    Kindwise. A severidade sai da vitalidade: ≥ 0,85 `healthy`; ≥ 0,65 `low`; ≥ 0,45 `moderate`;
-    ≥ 0,25 `high`; abaixo, `critical`. A `severity` que o Gemini devolve é ignorada.
-  - Escrita curta no fim, sobre o saldo travado: 1 token pelo diagnóstico e mais 1 só se o
-    complemento do Gemini foi entregue.
-  - O diagnóstico grava `training_sample_id` (vínculo de mão única com a amostra). A amostra tem
-    cópia própria da foto, os sinais tipados do Kindwise, o mês, a região e a grade aproximada do
-    GPS, e as imagens de referência das doenças (do Kindwise, não do usuário) rehospedadas.
-  - A resposta devolve as URLs de referência do Kindwise como vieram (`similar_images_urls`).
-- **Feedback** (`POST /diagnose/{id}/feedback`): `correct | wrong | unsure`, a qualquer momento,
-  vira um evento na amostra de treino (`HealthLabel`). Confere o dono com
-  `health_records.get_for_user` (de outro usuário é 404, como inexistente).
-- **Histórico** (`GET /diagnose/history/{user_plant_id}?limit=`): os diagnósticos da planta, do
-  mais recente ao mais antigo (padrão 20, máximo 100); planta de outro usuário é 404.
-- **Kindwise e Gemini divididos por porta (ISP):** o adapter de saúde do Kindwise mora aqui, com a
-  cópia do contrato de resposta do endpoint dele, sobre o `KindwiseClient` do shared. Foto que não
-  é planta (`is_plant.binary == false`) vira `NotAPlantError` (do identification, mesma regra do
-  `/identify`); 400 do Kindwise só é imagem inválida com `Invalid image data`.
-  Like `/identify`, that refusal still costs the diagnosis token (the answer was paid), and a
-  reference image that fails to download is left out instead of failing the diagnosis.
-- **Um breaker por provedor:** o `CircuitBreakerHealthAnalyzer` usa o breaker do Kindwise da
-  composição; Kindwise fora abre identificação e saúde juntas. O Gemini não tem breaker (já é
-  complementar e degradável).
-- **`IHealthEnricher.analyze_disease`** fica sem uso, de propósito: é a base da análise profunda
-  (entrega futura).
-- **Hoje:** a foto do diagnóstico é gravada com `upload_identification_image` (mesmo prefixo das
-  fotos de identificação, com a vitalidade no lugar da confiança), e a exclusão de conta a leva
-  junto. Não muda o contrato.
+  - Vitality comes from Gemini if it answered, otherwise it is Kindwise's health probability. The
+    severity follows from vitality: ≥ 0.85 `healthy`; ≥ 0.65 `low`; ≥ 0.45 `moderate`; ≥ 0.25
+    `high`; below, `critical`. The `severity` Gemini returns is ignored.
+  - A short write at the end, on the locked balance: 1 token for the diagnosis and 1 more only if
+    Gemini's add-on was delivered.
+  - The diagnosis keeps `training_sample_id` (a one-way link to the sample). The sample has its own
+    copy of the photo, Kindwise's typed signals, the month, the region, the coarse GPS grid, and
+    the diseases' reference images (Kindwise's, not the user's), rehosted. Whether those reference
+    images may ever be exported for training waits on Kindwise's answer (`docs/dataset-and-model.md`).
+  - The answer returns Kindwise's reference URLs as they came (`similar_images_urls`).
+  - Like `/identify`, a refusal still costs the diagnosis token (the answer was paid), and a
+    reference image that fails to download is left out instead of failing the diagnosis.
+- **Feedback** (`POST /diagnose/{id}/feedback`): `correct | wrong | unsure`, at any time, becomes
+  an event on the training sample (`HealthLabel`). Checks the owner with
+  `health_records.get_for_user` (another user's is a 404, like a missing one).
+- **History** (`GET /diagnose/history/{user_plant_id}?limit=`): the plant's diagnoses, newest
+  first (20 by default, 100 at most); another user's plant is a 404.
+- **Kindwise and Gemini split by port (ISP):** Kindwise's health adapter lives here, with its copy
+  of that endpoint's response contract, on top of shared's `KindwiseClient`. A photo that is not a
+  plant (`is_plant.binary == false`) becomes `NotAPlantError` (identification's, the same rule as
+  `/identify`); a Kindwise 400 is an invalid image only with `Invalid image data`.
+- **One breaker per provider:** `CircuitBreakerHealthAnalyzer` uses the composition's Kindwise
+  breaker; Kindwise down opens identification and health together. Gemini has no breaker (it is
+  already an optional add-on).
+- **`IHealthEnricher.analyze_disease`** is unused on purpose: it is the base of deep analysis
+  (decided after `v0.2.0`).
+- **Today** the diagnosis photo is saved with `upload_identification_image` (the same prefix as
+  identification photos, with vitality in place of confidence), and deleting the account takes it
+  along. The contract does not change.
 - **The client gets `image_url`, a signed link that expires** (in the diagnosis and in the
-  history), never the stored key (images rule in `src/shared/README.md`). The reference images of
-  the diseases (`similar_images_urls`) are Kindwise's own URLs.
+  history), never the stored key (images rule in `src/shared/README.md`). The diseases' reference
+  images (`similar_images_urls`) are Kindwise's own URLs.
 
-## Erros
+## Errors
 
-| Código | Erro | HTTP | Quando |
+| Code | Error | HTTP | When |
 | :--- | :--- | :---: | :--- |
-| `PLANTE_4630_HEALTH_RECORD_NOT_FOUND` | `HealthRecordNotFoundError` | 404 | Feedback de diagnóstico que não existe ou é de outro usuário. |
+| `PLANTE_4630_HEALTH_RECORD_NOT_FOUND` | `HealthRecordNotFoundError` | 404 | Feedback on a diagnosis that does not exist or belongs to another user. |
 
-Também saem das rotas daqui, definidos em outros módulos: `PLANTE_4530_PLANT_NOT_FOUND` (garden:
-planta inexistente, tirada do jardim ou de outro usuário), `PLANTE_4250_DAILY_QUOTA_EXCEEDED`
-(quota: sem tokens), `PLANTE_4251_SERVICE_DAILY_LIMIT_REACHED` (quota: limite diário do serviço), `PLANTE_4121_TERMS_NOT_ACCEPTED` (identity: termos vigentes não aceitos), `PLANTE_4001_INVALID_IMAGE` (shared), `PLANTE_4401_NOT_A_PLANT` (`NotAPlantError`, identification),
-`PLANTE_4031_USER_NOT_FOUND` e `PLANTE_5010_EXTERNAL_SERVICE_ERROR` (Kindwise fora ou circuito
-aberto; o Gemini fora não gera erro).
+The routes here also return errors defined elsewhere:
+- `PLANTE_4530_PLANT_NOT_FOUND` (garden: the plant does not exist, was removed or is another
+  user's);
+- `PLANTE_4250_DAILY_QUOTA_EXCEEDED` and `PLANTE_4251_SERVICE_DAILY_LIMIT_REACHED` (quota);
+- `PLANTE_4121_TERMS_NOT_ACCEPTED` (identity: the terms in force not accepted);
+- `PLANTE_4401_NOT_A_PLANT` (identification);
+- `PLANTE_4001_INVALID_IMAGE`, `PLANTE_4003_IMAGE_TOO_LARGE`, `PLANTE_4031_USER_NOT_FOUND` and
+  `PLANTE_5010_EXTERNAL_SERVICE_ERROR` (shared; Kindwise down or the circuit open, while Gemini
+  down raises nothing).
