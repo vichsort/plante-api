@@ -1,5 +1,7 @@
 """Dublês das portas do kernel (sanitizer, armazenamento, eventos) para os testes de quem as usa."""
 from dataclasses import dataclass, field
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 from src.shared.domain import (
     DomainEvent,
@@ -7,8 +9,21 @@ from src.shared.domain import (
     IImageSanitizer,
     IImageStorage,
     InvalidImageError,
+    LocalCalendar,
     UserId,
 )
+
+# A local day UTC never is on the day the tests run: the last day of a month, years ago
+LOCAL_DAY = date(2020, 1, 31)
+
+
+@dataclass(frozen=True)
+class FixedDayCalendar(LocalCalendar):
+    """Answers `LOCAL_DAY` for any instant: shows a use case dates by the calendar, not by UTC."""
+    timezone: ZoneInfo = field(default_factory=lambda: ZoneInfo("America/Sao_Paulo"))
+
+    def date_of(self, instant: datetime) -> date:
+        return LOCAL_DAY
 
 
 class MarkingSanitizer(IImageSanitizer):

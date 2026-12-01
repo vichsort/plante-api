@@ -25,7 +25,12 @@ from src.modules.identity import IUserDirectory
 from src.modules.quota import IProviderBudget, ITokenWallet
 from src.modules.training import ITrainingRecorder
 from src.shared.adapters import CircuitBreaker, KindwiseClient
-from src.shared.domain import IDomainPublisher, IImageSanitizer, IImageStorage
+from src.shared.domain import (
+    IDomainPublisher,
+    IImageSanitizer,
+    IImageStorage,
+    LocalCalendar,
+)
 
 
 def _pick_identifier(consensus_enabled: bool, consensus: IPlantIdentifier, kindwise: IPlantIdentifier) -> IPlantIdentifier:
@@ -49,6 +54,7 @@ class IdentificationContainer(containers.DeclarativeContainer):
     budget: providers.Dependency[IProviderBudget] = providers.Dependency()
     training: providers.Dependency[ITrainingRecorder] = providers.Dependency()
     catalog: providers.Dependency[ISpeciesRegistry] = providers.Dependency()
+    calendar: providers.Dependency[LocalCalendar] = providers.Dependency()
 
     unit_of_work = providers.Factory(SqlAlchemyIdentificationUnitOfWork, session_factory=session_factory)
     lookup = providers.Factory(IdentificationLookup, uow=unit_of_work)
@@ -81,9 +87,11 @@ class IdentificationContainer(containers.DeclarativeContainer):
         budget=budget,
         training=training,
         catalog=catalog,
+        calendar=calendar,
     )
     give_feedback_use_case = providers.Factory(
         GiveIdentificationFeedbackUseCase,
         uow=unit_of_work,
         training=training,
+        calendar=calendar,
     )

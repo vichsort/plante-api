@@ -42,6 +42,7 @@ from src.shared.domain import (
     IImageSanitizer,
     IImageStorage,
     InvalidImageError,
+    LocalCalendar,
     UserId,
     UserNotFoundError,
 )
@@ -99,8 +100,10 @@ class IdentifyPlantUseCase:
         budget: IProviderBudget,
         training: ITrainingRecorder,
         catalog: ISpeciesRegistry,
+        calendar: LocalCalendar,
     ) -> None:
         self.training = training
+        self.calendar = calendar
         self.catalog = catalog
         self.uow = uow
         self.sanitizer = sanitizer
@@ -217,7 +220,7 @@ class IdentifyPlantUseCase:
                 source=result.source,
                 low_confidence=result.low_confidence,
                 signals=result.signals,
-                period=month_of(now),
+                period=month_of(self.calendar.date_of(now)),
                 location=TrainingLocation.coarse(region.country, region.state, dto.latitude, dto.longitude),
                 family=result.family,
                 genus=result.genus,

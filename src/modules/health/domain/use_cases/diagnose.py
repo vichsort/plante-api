@@ -39,6 +39,7 @@ from src.shared.domain import (
     IImageSanitizer,
     IImageStorage,
     InvalidImageError,
+    LocalCalendar,
     UserId,
     UserNotFoundError,
 )
@@ -106,8 +107,10 @@ class DiagnoseHealthUseCase:
         budget: IProviderBudget,
         training: ITrainingRecorder,
         plants: IPlantLookup,
+        calendar: LocalCalendar,
     ) -> None:
         self._plants = plants
+        self._calendar = calendar
         self._training = training
         self._users = users
         self._wallet = wallet
@@ -234,7 +237,7 @@ class DiagnoseHealthUseCase:
                 severity=severity,
                 source=source,
                 signals=assessment.signals,
-                period=month_of(now),
+                period=month_of(self._calendar.date_of(now)),
                 location=TrainingLocation.coarse(region.country, region.state, dto.latitude, dto.longitude),
                 issues_detected=issues,
                 treatment_plan=treatment_plan,

@@ -128,7 +128,7 @@ class AddPlantToGardenUseCase:
                 IdentificationLabel(identification.training_sample_id),
                 FeedbackVerdict.CORRECT,
                 FeedbackOrigin.ADDED_TO_GARDEN,
-                given_on=now.date(),
+                given_on=today,
             )
             await uow.commit()
 

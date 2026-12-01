@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from uuid import UUID, uuid4
 
 import pytest
@@ -40,6 +40,8 @@ from src.shared.domain import (
     UserNotFoundError,
 )
 from src.shared.tests.fakes import (
+    LOCAL_DAY,
+    FixedDayCalendar,
     MarkingSanitizer,
     RecordingImageStorage,
     RejectingSanitizer,
@@ -95,6 +97,7 @@ class _Scenario:
             budget=self.budget,
             training=self.training,
             plants=FakePlantLookup(self.plant),
+            calendar=FixedDayCalendar(),
         )
 
     def dto(self, user_plant_id: UserPlantId | None = None) -> DiagnoseHealthInputDTO:
@@ -207,7 +210,7 @@ async def test_diagnosis_records_an_anonymous_training_sample_linked_one_way() -
     assert sample.signals.diseases == (DiseaseSuggestion("leaf_spots", 0.8),)
     assert (sample.location.country, sample.location.state) == ("BR", "SP")
     assert (sample.location.grid_latitude, sample.location.grid_longitude) == (-27.6, -48.5)
-    assert sample.period.day == 1
+    assert sample.period == date(LOCAL_DAY.year, LOCAL_DAY.month, 1)  # the local month, not UTC's
 
 
 async def test_only_the_sanitized_image_leaves_the_app() -> None:

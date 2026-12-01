@@ -19,7 +19,7 @@ class Container(containers.DeclarativeContainer):
 
     settings = providers.Singleton(Settings)
 
-    # Que dia é para o usuário (rega e cota diária)
+    # Que dia é para o usuário (rega, cota diária e as datas do dataset de treino)
     calendar = providers.Singleton(LocalCalendar.from_name, settings.provided.local_timezone)
 
     infra = providers.Container(
@@ -104,6 +104,7 @@ class Container(containers.DeclarativeContainer):
         budget=quota.provider_budget,
         training=training.recorder,
         catalog=catalog.registry,
+        calendar=calendar,
     )
 
     garden = providers.Container(
@@ -132,6 +133,7 @@ class Container(containers.DeclarativeContainer):
         budget=quota.provider_budget,
         training=training.recorder,
         plants=garden.lookup,
+        calendar=calendar,
     )
 
     achievements = providers.Container(

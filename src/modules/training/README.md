@@ -34,7 +34,7 @@ O dublê do recorder para testes fica em `tests/fakes.py`.
   | :--- | :--- | :--- |
   | Dono | `user_id`; tudo sai com o usuário (FKs `CASCADE`) | ninguém; sem `user_id`, sem FK para tabelas do usuário |
   | Foto | a do usuário (`identifications/…`) | cópia própria, chave aleatória em `training/…`, nunca devolvida ao cliente |
-  | Tempo | horário exato | só o mês (`period`); as tabelas não usam o `AuditMixin` |
+  | Tempo | horário exato | só o mês (`period`) e o dia do feedback (`given_on`), ambos do calendário local (`LocalCalendar`), não de UTC; as tabelas não usam o `AuditMixin` |
   | Local | — | estado do perfil + grade de ~11 km (GPS com 1 casa decimal), só se o cliente mandou o GPS |
   | Provedor | — | sinais filtrados: sugestões e probabilidades por provedor, `is_plant`, consenso, versão do modelo |
 

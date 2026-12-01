@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from uuid import UUID
 
 import pytest
@@ -42,6 +42,8 @@ from src.shared.domain import (
     UserId,
 )
 from src.shared.tests.fakes import (
+    LOCAL_DAY,
+    FixedDayCalendar,
     MarkingSanitizer,
     RecordingImageStorage,
     RecordingPublisher,
@@ -101,6 +103,7 @@ class _Scenario:
             budget=self.budget,
             training=self.training,
             catalog=self.catalog,
+            calendar=FixedDayCalendar(),
         )
 
 
@@ -122,7 +125,7 @@ async def test_records_identification_and_anonymous_training_sample() -> None:
     # Treino: cópia própria da foto, sinais dos provedores, só o mês e GPS aproximado
     assert sample.image_key == "training/identifications/1.jpg"
     assert sample.signals == scenario.identifier.result.signals
-    assert sample.period.day == 1
+    assert sample.period == date(LOCAL_DAY.year, LOCAL_DAY.month, 1)  # the local month, not UTC's
     assert (sample.location.grid_latitude, sample.location.grid_longitude) == (-23.6, -46.7)
     assert (sample.location.country, sample.location.state) == ("BR", "SP")
 

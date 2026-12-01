@@ -69,8 +69,10 @@ from src.modules.training import (
     IdentificationOrigin,
 )
 from src.modules.training.tests.fakes import FakeTrainingRecorder
-from src.shared.domain import UserId
+from src.shared.domain import LocalCalendar, UserId
 from src.shared.tests.fakes import (
+    LOCAL_DAY,
+    FixedDayCalendar,
     RecordingImageStorage,
     RecordingPublisher,
     signed_link,
@@ -92,6 +94,7 @@ class _Add:
     plants: InMemoryUserPlantRepository = field(default_factory=InMemoryUserPlantRepository)
     publisher: RecordingPublisher = field(default_factory=RecordingPublisher)
     training: FakeTrainingRecorder = field(default_factory=FakeTrainingRecorder)
+    calendar: LocalCalendar = field(default_factory=FixedDayCalendar)
     uow: FakeGardenUnitOfWork = field(init=False)
 
     def __post_init__(self) -> None:
@@ -102,7 +105,7 @@ class _Add:
 
     async def show(self, identification_id: IdentificationId | None = None, nickname: str | None = None) -> GardenPlant:
         use_case = AddPlantToGardenUseCase(
-            uow=self.uow, publisher=self.publisher, calendar=CALENDAR, users=FakeUserDirectory(), quota=FakeGardenQuota(),
+            uow=self.uow, publisher=self.publisher, calendar=self.calendar, users=FakeUserDirectory(), quota=FakeGardenQuota(),
             training=self.training, identifications=FakeIdentificationLookup(self.identification),
             storage=RecordingImageStorage(),
         )
@@ -139,6 +142,7 @@ async def test_adding_is_an_implicit_positive_signal() -> None:
     (feedback,) = add.training.feedback
     assert feedback.target == IdentificationLabel(add.identification.training_sample_id)
     assert (feedback.verdict, feedback.origin) == (FeedbackVerdict.CORRECT, FeedbackOrigin.ADDED_TO_GARDEN)
+    assert feedback.given_on == LOCAL_DAY  # the local day, not UTC's
 
 
 async def test_adding_the_same_identification_twice_returns_the_existing_plant() -> None:
@@ -245,7 +249,7 @@ class _Delete:
 
     async def run(self, reason: RemovalReason | None = None, *identifications: Identification) -> None:
         lookup = FakeIdentificationLookup(*(identifications or (self.identification,)))
-        use_case = DeleteUserPlantUseCase(self.uow, self.training, lookup)
+        use_case = DeleteUserPlantUseCase(self.uow, self.training, lookup, FixedDayCalendar())
         await use_case.execute(DeleteUserPlantInputDTO(user_id=OWNER, user_plant_id=self.plant.id, reason=reason))
 
 
@@ -281,6 +285,7 @@ async def test_the_removal_reason_is_an_implicit_signal_and_only_misidentified_v
     (feedback,) = delete.training.feedback
     assert feedback.target == IdentificationLabel(delete.identification.training_sample_id)
     assert (feedback.verdict, feedback.origin) == (verdict, origin)
+    assert feedback.given_on == LOCAL_DAY  # the local day, not UTC's
     assert delete.uow.commits == 1
 
 
@@ -300,7 +305,7 @@ async def test_a_reason_without_its_identification_still_removes_the_plant() -> 
 async def test_deleting_a_missing_plant_is_not_found() -> None:
     # Arrange
     uow = FakeGardenUnitOfWork()
-    use_case = DeleteUserPlantUseCase(uow, FakeTrainingRecorder(), FakeIdentificationLookup())
+    use_case = DeleteUserPlantUseCase(uow, FakeTrainingRecorder(), FakeIdentificationLookup(), CALENDAR)
 
     # Act & Assert
     with pytest.raises(PlantNotFoundError):
