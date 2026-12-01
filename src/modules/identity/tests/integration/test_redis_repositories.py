@@ -52,6 +52,22 @@ async def test_otp_is_scoped_by_user(redis_client: RedisClient) -> None:
     assert await repo.get_active_code_for_user(_user_id()) is None
 
 
+async def test_send_slot_is_claimed_once_per_cooldown(redis_client: RedisClient, raw_redis: Redis) -> None:
+    # Arrange
+    repo = RedisOtpRepository(redis_client)
+    user_id, other = _user_id(), _user_id()
+
+    # Act
+    first = await repo.claim_send_slot(user_id, cooldown_seconds=60)
+    second = await repo.claim_send_slot(user_id, cooldown_seconds=60)
+
+    # Assert: one email per minute per user; another user is not held back
+    assert (first, second) == (True, False)
+    assert await repo.claim_send_slot(other, cooldown_seconds=60)
+    assert 0 < await raw_redis.ttl(f"otp:cooldown:{user_id}") <= 60
+    assert await repo.get_active_code_for_user(user_id) is None  # the cooldown is not a code
+
+
 async def test_refresh_token_lifecycle(redis_client: RedisClient, raw_redis: Redis) -> None:
     # Arrange
     repo = RedisTokenRepository(redis_client)

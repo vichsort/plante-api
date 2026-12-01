@@ -29,3 +29,11 @@ class IOtpRepository(ABC):
         garantindo que ele não possa ser usado duas vezes.
         """
         ...
+
+    @abstractmethod
+    async def claim_send_slot(self, user_id: UserId, cooldown_seconds: int) -> bool:
+        """
+        Claims the right to email this user a code, once per cooldown: true if claimed, false if
+        an email went out less than `cooldown_seconds` ago. Atomic across processes.
+        """
+        ...

@@ -40,6 +40,10 @@ class VerifyEmailRequest(BaseModel):
     user_id: UUID
     raw_code: str
 
+class ResendVerificationRequest(BaseModel):
+    email: EmailStr
+    password: str
+
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str

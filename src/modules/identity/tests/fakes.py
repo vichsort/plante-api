@@ -141,6 +141,8 @@ class InMemoryTokenRepository(ITokenRepository):
 class InMemoryOtpRepository(IOtpRepository):
     def __init__(self) -> None:
         self.codes: dict[UserId, str] = {}
+        # Who holds a sending cooldown, and for how many seconds (it never runs out here)
+        self.cooldowns: dict[UserId, int] = {}
 
     async def save_code(self, user_id: UserId, code: str, expires_in_minutes: int = 15) -> None:
         self.codes[user_id] = code
@@ -150,6 +152,12 @@ class InMemoryOtpRepository(IOtpRepository):
 
     async def consume_code(self, user_id: UserId) -> None:
         self.codes.pop(user_id, None)
+
+    async def claim_send_slot(self, user_id: UserId, cooldown_seconds: int) -> bool:
+        if user_id in self.cooldowns:
+            return False
+        self.cooldowns[user_id] = cooldown_seconds
+        return True
 
 
 @dataclass

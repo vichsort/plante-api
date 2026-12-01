@@ -57,6 +57,12 @@ class RedisClient:
         async with _translated_errors():
             await self._redis.set(key, value, ex=ttl_seconds)
 
+    async def set_if_absent(self, key: str, value: str | bytes, ttl_seconds: int) -> bool:
+        """SET NX EX: grava só se a chave não existe; devolve se gravou."""
+        async with _translated_errors():
+            stored = await self._redis.set(key, value, ex=ttl_seconds, nx=True)
+        return stored is True
+
     async def delete(self, key: str) -> None:
         async with _translated_errors():
             await self._redis.delete(key)

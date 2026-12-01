@@ -24,6 +24,7 @@ _SENSITIVE_PATHS = frozenset({
     "/auth/login",
     "/auth/register",
     "/auth/verify-email",
+    "/auth/resend-verification",
     "/identify",
     "/diagnose",
 })
@@ -33,6 +34,7 @@ _ANONYMOUS_PATHS = frozenset({
     "/auth/login",
     "/auth/register",
     "/auth/verify-email",
+    "/auth/resend-verification",
 })
 
 _EXEMPT_PATHS = ("/docs", "/openapi.json", "/redoc", "/health/liveness", "/health/readiness")

@@ -9,13 +9,12 @@ from src.modules.identity.container import IdentityContainer
 from src.modules.identity.domain.events import UserRegisteredEvent
 from src.modules.identity.domain.ports.email_sender import IEmailSender
 from src.modules.identity.domain.ports.otp_repository import IOtpRepository
-from src.modules.identity.domain.value_objects.verification_code import VerificationCode
+from src.modules.identity.domain.services.verification_codes import code_to_send
 from src.shared.adapters import TaskCall
 from src.shared.domain import DomainEvent, UserId
 from src.shared.workers import run_async
 
 log = structlog.stdlib.get_logger()
-_OTP_EXPIRES_MINUTES = 15
 SEND_VERIFICATION_EMAIL_TASK = "notification.send_verification_email"
 
 
@@ -57,14 +56,7 @@ async def send_verification_email_task(
 
     # Nova tentativa (ou a mesma task entregue de novo) reaproveita o código ainda válido: o
     # e-mail que chegar tem sempre o código aceito
-    raw_code = await otp_repo.get_active_code_for_user(user_id_typed)
-    if raw_code is None:
-        raw_code = VerificationCode.generate().raw_code
-        await otp_repo.save_code(
-            user_id=user_id_typed,
-            code=raw_code,
-            expires_in_minutes=_OTP_EXPIRES_MINUTES,
-        )
+    raw_code = await code_to_send(otp_repo, user_id_typed)
 
     await email_sender.send_verification_code(
         to_email=payload.email,

@@ -3,6 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from src.shared.adapters import RedisClient
 from src.shared.api.middleware import rate_limit
 from tests.e2e.conftest import PASSWORD, Api
 
@@ -29,6 +30,28 @@ async def test_signup_verification_and_login(api: Api) -> None:
     assert verified.status_code == 200
     assert logged_in.status_code == 200
     assert set(logged_in.json()["data"]) == {"access_token", "refresh_token", "token_type"}
+
+
+async def test_expired_code_is_sent_again_and_verifies_the_account(api: Api, redis_client: RedisClient) -> None:
+    # Arrange: the user opened the email after the code's 15 minutes
+    email = "fabi@plante.org"
+    user_id = (await api.register(email)).json()["data"]["user_id"]
+    await api.run_queued_tasks()
+    await redis_client.delete(f"otp:{user_id}")
+
+    # Act
+    resent = await api.http.post("/auth/resend-verification", json={"email": email, "password": PASSWORD})
+    verified = await api.http.post("/auth/verify-email", json={
+        "user_id": resent.json()["data"]["user_id"],
+        "raw_code": api.fakes.email.last_code_to(email),
+    })
+    logged_in = await api.login(email)
+
+    # Assert
+    assert resent.status_code == 200
+    assert resent.json()["data"] == {"user_id": user_id, "email": email, "status": "pending_verification"}
+    assert verified.status_code == 200
+    assert logged_in.status_code == 200
 
 
 async def test_email_is_unique_regardless_of_case(api: Api) -> None:

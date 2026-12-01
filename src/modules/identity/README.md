@@ -55,6 +55,13 @@ portas em memória dos testes daqui.
   - É enviado pela task do Celery depois do commit do cadastro.
   - Uma nova tentativa da task reaproveita o código ainda válido: o e-mail que chegar tem sempre o
     código aceito.
+  - **Resend** (`POST /auth/resend-verification`, email + password): for an account that did not
+    confirm in time. The password proves the address is the caller's, so the answer carries the
+    `user_id` that `/auth/verify-email` asks for; a wrong password and an unknown email give the
+    same 400 as the login. It sends the active code again (a new one only after it expired), at
+    most once a minute per account (`claim_send_slot`, SET NX in Redis): within that minute the
+    answer is the same and no email goes out. A verified account, or verification off, gets no
+    email. Rate limit: sensitive, by IP.
 - **Email verification can be off** (`EMAIL_VERIFICATION_REQUIRED=false`), while there is no
   provider to send the code:
   - the account is born verified and no code goes out (`UserRegisteredEvent.requires_verification`

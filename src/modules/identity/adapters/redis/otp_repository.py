@@ -21,3 +21,6 @@ class RedisOtpRepository(IOtpRepository):
 
     async def consume_code(self, user_id: UserId) -> None:
         await self._redis.delete(self._key(user_id))
+
+    async def claim_send_slot(self, user_id: UserId, cooldown_seconds: int) -> bool:
+        return await self._redis.set_if_absent(f"{self._KEY_PREFIX}cooldown:{user_id}", "1", cooldown_seconds)
