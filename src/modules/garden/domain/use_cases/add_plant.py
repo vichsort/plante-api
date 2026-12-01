@@ -10,6 +10,7 @@ from src.modules.garden.domain.entities.user_plant import (
     UserPlant,
 )
 from src.modules.garden.domain.events import PlantAddedToGardenEvent
+from src.modules.garden.domain.exceptions import PlantNotFoundError
 from src.modules.garden.domain.ports.unit_of_work import IGardenUnitOfWork
 from src.modules.garden.domain.value_objects.care_interval import CareInterval
 from src.modules.garden.domain.value_objects.ids import UserPlantId
@@ -59,7 +60,7 @@ class AddPlantToGardenUseCase:
     identificação devolve a planta que já está no jardim, sem novo sinal.
     """
 
-    raises = (IdentificationNotFoundError, PlantLimitExceededError, UserNotFoundError)
+    raises = (IdentificationNotFoundError, PlantLimitExceededError, PlantNotFoundError, UserNotFoundError)
 
     def __init__(
         self,
@@ -97,7 +98,7 @@ class AddPlantToGardenUseCase:
             plants_in_garden = await uow.user_plants.count_by_user(dto.user_id)
             await self.quota.ensure_can_add_plant(dto.user_id, plants_in_garden, now)
 
-            plant = await uow.user_plants.save(UserPlant(
+            plant = await uow.user_plants.add(UserPlant(
                 id=UserPlantId(uuid4()),
                 user_id=dto.user_id,
                 scientific_name=identification.scientific_name,
@@ -115,6 +116,13 @@ class AddPlantToGardenUseCase:
                 nickname=dto.nickname,
                 primary_image_key=identification.image_key,
             ))
+            if plant is None:
+                # Double click: the other request added it after the check above (and records the
+                # signal). Not found only if it was also removed in between.
+                added = await uow.user_plants.get_by_identification(identification.id, dto.user_id)
+                if added is None:
+                    raise PlantNotFoundError(identification.id)
+                return GardenPlant.of(added, today, await self._image_url(added))
 
             await self.training.record_feedback(
                 IdentificationLabel(identification.training_sample_id),

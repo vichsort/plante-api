@@ -5,7 +5,13 @@ from src.shared.adapters.celery.publisher import (
     TaskCall,
     TaskSender,
 )
-from src.shared.adapters.persistence.base import AuditMixin, Base, enum_values, utcnow
+from src.shared.adapters.persistence.base import (
+    AuditMixin,
+    Base,
+    enum_values,
+    insert_values,
+    utcnow,
+)
 from src.shared.adapters.persistence.session import build_engine, build_session_factory
 from src.shared.adapters.persistence.unit_of_work import SqlAlchemyUnitOfWork
 from src.shared.adapters.pillow.image_sanitizer import PillowImageSanitizer
@@ -51,6 +57,7 @@ __all__ = [
     "build_engine",
     "build_session_factory",
     "enum_values",
+    "insert_values",
     "is_transient_failure",
     "parse_contract",
     "parse_contract_json",

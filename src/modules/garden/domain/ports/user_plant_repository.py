@@ -13,7 +13,23 @@ class IUserPlantRepository(ABC):
         ...
 
     @abstractmethod
+    async def add(self, user_plant: UserPlant) -> UserPlant | None:
+        """
+        Inserts a new plant, or returns None when an active plant already comes from the same
+        identification (a concurrent add got there first).
+        """
+        ...
+
+    @abstractmethod
     async def get_by_id(self, user_plant_id: UserPlantId, user_id: UserId | None = None) -> UserPlant | None:
+        ...
+
+    @abstractmethod
+    async def get_for_update(self, user_plant_id: UserPlantId, user_id: UserId) -> UserPlant | None:
+        """
+        Like `get_by_id`, but locks the row until the caller commits, so a watering and the daily
+        streak cron never save over each other.
+        """
         ...
 
     @abstractmethod
@@ -36,5 +52,8 @@ class IUserPlantRepository(ABC):
 
     @abstractmethod
     async def list_with_streak_due_before(self, due_before: date) -> list[UserPlant]:
-        """Plantas com sequência em andamento e vencimento anterior a `due_before`."""
+        """
+        Plantas com sequência em andamento e vencimento anterior a `due_before`, locked until the
+        caller commits (a watering in progress is waited for, and then read as it saved).
+        """
         ...

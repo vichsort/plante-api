@@ -1,10 +1,12 @@
 from datetime import UTC, datetime
 
+import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.modules.identity.adapters.persistence.models.user import UserModel
 from src.modules.identity.adapters.persistence.repositories.user import UserRepository
 from src.modules.identity.domain.entities.user import User
+from src.modules.identity.domain.exceptions import EmailAlreadyInUseError
 from src.modules.identity.domain.value_objects.user_location import UserLocation
 
 
@@ -64,3 +66,16 @@ async def test_soft_deleted_user_is_not_found(db_session: AsyncSession) -> None:
 
     # Assert
     assert (by_id, by_email) == (None, None)
+
+
+async def test_confirming_an_email_change_to_an_address_taken_meanwhile_is_a_conflict(db_session: AsyncSession) -> None:
+    # Arrange
+    repo = UserRepository(db_session)
+    await repo.save(_new("taken@plante.org"))
+    user = await repo.save(_new("old@plante.org"))
+    user.request_email_change("taken@plante.org")
+    user.confirm_email_change()
+
+    # Act & Assert
+    with pytest.raises(EmailAlreadyInUseError):
+        await repo.save(user)

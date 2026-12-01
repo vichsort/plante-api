@@ -1,7 +1,18 @@
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import UUID, Boolean, Date, DateTime, Float, ForeignKey, Integer, String
+from sqlalchemy import (
+    UUID,
+    Boolean,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    text,
+)
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -14,6 +25,15 @@ from src.shared.adapters import AuditMixin, Base, enum_values
 
 class UserPlantModel(Base, AuditMixin):
     __tablename__ = "user_plants"
+    __table_args__ = (
+        # One active plant per identification (adding twice returns the plant already there)
+        Index(
+            "uq_user_plants_identification_active",
+            "identification_id",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+    )
 
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),

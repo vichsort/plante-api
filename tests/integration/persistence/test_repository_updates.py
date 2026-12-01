@@ -19,3 +19,15 @@ async def test_saving_new_species_maps_provider_entity_id(db_session: AsyncSessi
     assert loaded is not None
     assert loaded.id == species.id
     assert loaded.provider_entity_id == "ad11b3384dd5c143"
+
+
+async def test_adding_a_species_registered_meanwhile_returns_the_registered_one(db_session: AsyncSession) -> None:
+    # Arrange: two identifications of a new species both pass the check before either inserts
+    repo = PlantSpeciesRepository(db_session)
+    registered = await repo.save(PlantSpecies.create_skeleton("Ficus lyrata"))
+
+    # Act
+    species = await repo.add_if_absent(PlantSpecies.create_skeleton("Ficus lyrata"))
+
+    # Assert
+    assert species.id == registered.id

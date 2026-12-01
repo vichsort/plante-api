@@ -32,7 +32,7 @@ class WaterPlantUseCase:
 
     async def execute(self, dto: WaterPlantInputDTO) -> UserPlant:
         async with self.uow as uow:
-            plant = await uow.user_plants.get_by_id(dto.user_plant_id, dto.user_id)
+            plant = await uow.user_plants.get_for_update(dto.user_plant_id, dto.user_id)
             if not plant:
                 raise PlantNotFoundError(dto.user_plant_id)
 

@@ -156,6 +156,42 @@ async def test_adding_the_same_identification_twice_returns_the_existing_plant()
     assert len(add.publisher.events) == 1
 
 
+class _ConcurrentAddRepository(InMemoryUserPlantRepository):
+    """The other request of a double click inserts right after this one checked for the plant."""
+
+    def __init__(self, concurrent: UserPlant) -> None:
+        super().__init__()
+        self.concurrent = concurrent
+        self.checked = False
+
+    async def get_by_identification(self, identification_id: IdentificationId, user_id: UserId) -> UserPlant | None:
+        if not self.checked:
+            self.checked = True
+            return None
+        return await super().get_by_identification(identification_id, user_id)
+
+    async def add(self, user_plant: UserPlant) -> UserPlant | None:
+        if self.concurrent.id not in self.by_id:
+            await super().add(self.concurrent)
+        return await super().add(user_plant)
+
+
+async def test_add_that_loses_a_concurrent_race_returns_the_plant_the_other_request_added() -> None:
+    # Arrange
+    identification = make_identification(user_id=OWNER)
+    concurrent = make_user_plant(user_id=OWNER, identification_id=identification.id)
+    add = _Add(identification=identification, plants=_ConcurrentAddRepository(concurrent))
+
+    # Act
+    plant = await add.run()
+
+    # Assert: no second plant, signal or event (the winning request records them)
+    assert plant.id == concurrent.id
+    assert len(add.plants.by_id) == 1
+    assert add.training.feedback == []
+    assert add.publisher.events == []
+
+
 async def test_garden_limit_counts_the_active_plants() -> None:
     # Arrange: o standard aceita 3
     plants = InMemoryUserPlantRepository(*(make_user_plant(user_id=OWNER) for _ in range(3)))

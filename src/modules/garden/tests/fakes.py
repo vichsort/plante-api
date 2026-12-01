@@ -70,11 +70,19 @@ class InMemoryUserPlantRepository(IUserPlantRepository):
         self.saved.append(user_plant.id)
         return user_plant
 
+    async def add(self, user_plant: UserPlant) -> UserPlant | None:
+        if await self.get_by_identification(user_plant.identification_id, user_plant.user_id) is not None:
+            return None
+        return await self.save(user_plant)
+
     async def get_by_id(self, user_plant_id: UserPlantId, user_id: UserId | None = None) -> UserPlant | None:
         return next(
             (p for p in self._active() if p.id == user_plant_id and (user_id is None or p.user_id == user_id)),
             None,
         )
+
+    async def get_for_update(self, user_plant_id: UserPlantId, user_id: UserId) -> UserPlant | None:
+        return await self.get_by_id(user_plant_id, user_id)
 
     async def list_by_user(self, user_id: UserId) -> list[UserPlant]:
         return [plant for plant in self._active() if plant.user_id == user_id]
