@@ -163,3 +163,16 @@ def test_signals_keep_only_training_data() -> None:
     serialized = TypeAdapter(IdentificationSignals).dump_json(signals).decode()
     for name, value in _SECRETS.items():
         assert str(value) not in serialized, f"{name} vazou para os sinais de treino"
+
+
+async def test_waits_for_a_slow_identification_longer_than_httpx_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Arrange: httpx gives up reading after 5 s, and an identification can take longer
+    sent = respond_with(monkeypatch, httpx.Response(201, json=_body(None)))
+
+    # Act
+    await _identifier().identify(b"img")
+
+    # Assert
+    (request,) = sent
+    assert request.extensions["timeout"]["read"] == 30.0
+    assert request.extensions["timeout"]["connect"] == 5.0

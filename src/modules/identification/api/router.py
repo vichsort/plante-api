@@ -18,8 +18,14 @@ from src.modules.identification.domain.use_cases.identify_plant import (
     IdentifyPlantUseCase,
 )
 from src.modules.identification.domain.value_objects.ids import IdentificationId
-from src.shared.api import ApiResponse, CurrentUserId, MessageResponse, error_responses
-from src.shared.domain import UnauthorizedError
+from src.shared.api import (
+    ApiResponse,
+    CurrentUserId,
+    MessageResponse,
+    error_responses,
+    read_image,
+)
+from src.shared.domain import ImageTooLargeError, UnauthorizedError
 
 router = APIRouter(prefix="/identify", tags=["identification"], responses=error_responses(UnauthorizedError))
 
@@ -28,7 +34,7 @@ router = APIRouter(prefix="/identify", tags=["identification"], responses=error_
     "",
     status_code=200,
     response_model=ApiResponse[IdentifyPlantResponse],
-    responses=error_responses(*IdentifyPlantUseCase.raises),
+    responses=error_responses(ImageTooLargeError, *IdentifyPlantUseCase.raises),
 )
 @inject
 async def identify_plant(
@@ -40,7 +46,7 @@ async def identify_plant(
 ) -> ApiResponse[IdentifyPlantResponse]:
     output = await use_case.execute(IdentifyPlantInputDTO(
         user_id=user_id,
-        image_bytes=await image.read(),
+        image_bytes=await read_image(image),
         latitude=latitude,
         longitude=longitude,
     ))

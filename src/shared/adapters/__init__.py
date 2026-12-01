@@ -21,6 +21,7 @@ from src.shared.adapters.providers.errors import (
 )
 from src.shared.adapters.providers.gemini_client import SERVICE as GEMINI_SERVICE
 from src.shared.adapters.providers.gemini_client import GeminiClient
+from src.shared.adapters.providers.http import PROVIDER_TIMEOUT
 from src.shared.adapters.providers.json_body import (
     parse_contract,
     parse_contract_json,
@@ -39,6 +40,7 @@ from src.shared.adapters.storage.s3 import S3ImageStorage
 __all__ = [
     "GEMINI_SERVICE",
     "IMAGES_PATH",
+    "PROVIDER_TIMEOUT",
     "AuditMixin",
     "Base",
     "CeleryPublisher",

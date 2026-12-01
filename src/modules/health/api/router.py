@@ -24,8 +24,14 @@ from src.modules.health.domain.use_cases.give_feedback import (
     GiveHealthFeedbackUseCase,
 )
 from src.modules.health.domain.value_objects.ids import HealthRecordId
-from src.shared.api import ApiResponse, CurrentUserId, MessageResponse, error_responses
-from src.shared.domain import UnauthorizedError
+from src.shared.api import (
+    ApiResponse,
+    CurrentUserId,
+    MessageResponse,
+    error_responses,
+    read_image,
+)
+from src.shared.domain import ImageTooLargeError, UnauthorizedError
 
 router = APIRouter(prefix="/diagnose", tags=["diagnosis"], responses=error_responses(UnauthorizedError))
 
@@ -34,7 +40,7 @@ router = APIRouter(prefix="/diagnose", tags=["diagnosis"], responses=error_respo
     "",
     status_code=200,
     response_model=ApiResponse[HealthDiagnosisResponse],
-    responses=error_responses(*DiagnoseHealthUseCase.raises),
+    responses=error_responses(ImageTooLargeError, *DiagnoseHealthUseCase.raises),
 )
 @inject
 async def diagnose_health(
@@ -48,7 +54,7 @@ async def diagnose_health(
     output = await use_case.execute(DiagnoseHealthInputDTO(
         user_id=user_id,
         user_plant_id=UserPlantId(user_plant_id),
-        image_bytes=await image.read(),
+        image_bytes=await read_image(image),
         latitude=latitude,
         longitude=longitude,
     ))

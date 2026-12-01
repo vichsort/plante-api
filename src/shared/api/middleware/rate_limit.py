@@ -17,6 +17,9 @@ log = structlog.stdlib.get_logger()
 # Limites padronizados por minuto
 _DEFAULT_RATE_LIMIT = 60       # 60 req/min para rotas gerais
 _SENSITIVE_RATE_LIMIT = 15     # 15 req/min para rotas de IA e Auth
+# Signed image links: an <img> sends no token, so they count by IP, and a garden page asks for one
+# per plant. Their own scope keeps them from spending (or being blocked by) the general one.
+_IMAGES_RATE_LIMIT = 300
 _WINDOW_SECONDS = 60
 
 # Comparação exata: subrotas baratas (ex: /diagnose/history) seguem o limite geral
@@ -38,6 +41,9 @@ _ANONYMOUS_PATHS = frozenset({
     "/auth/verify-email",
     "/auth/resend-verification",
 })
+
+# The local storage's link route (`IMAGES_PATH` in the adapters)
+IMAGES_PREFIX = "/images/"
 
 _EXEMPT_PATHS = ("/docs", "/openapi.json", "/redoc", "/health/liveness", "/health/readiness")
 
@@ -72,6 +78,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         app: ASGIApp,
         requests_per_minute: int = _DEFAULT_RATE_LIMIT,
         sensitive_requests_per_minute: int = _SENSITIVE_RATE_LIMIT,
+        images_per_minute: int = _IMAGES_RATE_LIMIT,
         redis_provider: Callable[[], WindowCounter] | None = None,
         # Dono do access token, ou None se o token for inválido ou expirado
         token_decoder: Callable[[str], UserId | None] | None = None,
@@ -80,6 +87,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         super().__init__(app)
         self._default_limit = requests_per_minute
         self._sensitive_limit = sensitive_requests_per_minute
+        self._images_limit = images_per_minute
         self._redis_provider = redis_provider
         self._token_decoder = token_decoder
         self._redis_breaker = redis_breaker
@@ -99,9 +107,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         retry_after = max(_WINDOW_SECONDS - int(now % _WINDOW_SECONDS), 1)
 
         # Identifica o limite e o escopo da rota (contadores independentes)
-        is_sensitive = path.rstrip("/") in _SENSITIVE_PATHS
-        scope = "sensitive" if is_sensitive else "default"
-        limit = self._sensitive_limit if is_sensitive else self._default_limit
+        scope, limit = self._scope_of(path)
         key = f"{_KEY_PREFIX}:{scope}:{client}:{window}"
 
         count = await self._increment(key, window)
@@ -125,6 +131,13 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         response.headers["X-RateLimit-Limit"] = str(limit)
         response.headers["X-RateLimit-Remaining"] = str(limit - count)
         return response
+
+    def _scope_of(self, path: str) -> tuple[str, int]:
+        if path.rstrip("/") in _SENSITIVE_PATHS:
+            return "sensitive", self._sensitive_limit
+        if path.startswith(IMAGES_PREFIX):
+            return "images", self._images_limit
+        return "default", self._default_limit
 
     def _client_identity(self, request: Request, path: str, client_ip: str) -> str:
         if self._token_decoder is not None and path.rstrip("/") not in _ANONYMOUS_PATHS:

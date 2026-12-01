@@ -14,14 +14,14 @@ from src.shared.domain import (
 class MarkingSanitizer(IImageSanitizer):
     """Prefixa os bytes: o teste confere que provedores e armazenamento só recebem a imagem limpa."""
 
-    def sanitize(self, image_bytes: bytes) -> bytes:
+    async def sanitize(self, image_bytes: bytes) -> bytes:
         return b"clean:" + image_bytes
 
 
 class RejectingSanitizer(IImageSanitizer):
     """Refuses every photo, like the real one with an empty or unreadable file."""
 
-    def sanitize(self, image_bytes: bytes) -> bytes:
+    async def sanitize(self, image_bytes: bytes) -> bytes:
         raise InvalidImageError("Unreadable image.")
 
 

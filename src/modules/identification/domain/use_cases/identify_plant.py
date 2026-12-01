@@ -121,7 +121,7 @@ class IdentifyPlantUseCase:
 
         # 2. Só a foto já sem metadados (GPS, aparelho, data) sai daqui. Uma foto ilegível para no
         # sanitizer, antes de gastar token ou o teto diário do serviço
-        image_bytes = self.sanitizer.sanitize(dto.image_bytes)
+        image_bytes = await self.sanitizer.sanitize(dto.image_bytes)
 
         # 3. The token is reserved before the paid call, under the row lock: two simultaneous
         # requests cannot both spend the last one

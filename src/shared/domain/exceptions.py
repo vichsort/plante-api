@@ -128,6 +128,18 @@ class UserNotFoundError(PlantEError):
         super().__init__(message=message)
 
 
+class ImageTooLargeError(PlantEError):
+    """The uploaded file is over the size cap (`details.max_bytes`); refused before it is read."""
+    code = "PLANTE_4003_IMAGE_TOO_LARGE"
+    status_code = 413
+
+    def __init__(self, max_bytes: int):
+        super().__init__(
+            message=f"Image too large. The maximum is {max_bytes // (1024 * 1024)} MB.",
+            details={"max_bytes": max_bytes},
+        )
+
+
 class InvalidImageError(PlantEError):
     """The image is unreadable, in an unsupported format or too large."""
     code = "PLANTE_4001_INVALID_IMAGE"

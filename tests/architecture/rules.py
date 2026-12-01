@@ -162,7 +162,7 @@ MODULE_DIGITS = {
 }
 # (A, C) -> the HTTP statuses that kind of error may answer with
 KIND_STATUSES: dict[tuple[int, int], frozenset[int]] = {
-    (4, 0): frozenset({400, 405, 422}),  # invalid request
+    (4, 0): frozenset({400, 405, 413, 422}),  # invalid request
     (4, 1): frozenset({401}),  # authentication
     (4, 2): frozenset({403}),  # permission or plan
     (4, 3): frozenset({404}),  # not found

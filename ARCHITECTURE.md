@@ -166,7 +166,7 @@ e por `tests/architecture` (`test_imports_go_through_barrels`).
 
     | A | C | Kind | HTTP |
     | :---: | :---: | :--- | :---: |
-    | 4 | 0 | invalid request | 400, 405, 422 |
+    | 4 | 0 | invalid request | 400, 405, 413, 422 |
     | 4 | 1 | authentication | 401 |
     | 4 | 2 | permission or plan | 403 |
     | 4 | 3 | not found | 404 |

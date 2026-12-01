@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Protocol
@@ -29,6 +30,9 @@ class CeleryPublisher(IDomainPublisher):
     """
     Publica eventos de domínio como tasks do Celery. As rotas vêm dos módulos, montadas na
     composição; evento sem rota só é logado (ninguém o consome ainda).
+    Best effort: events go out after the commit, so a broker outage is logged
+    (`event.publish_failed`) and never turns what was saved into an error. The send runs in a
+    thread: the Celery client blocks, and retries while the broker is down.
     """
 
     def __init__(self, celery_app: TaskSender, routes: Sequence[EventRoute]) -> None:
@@ -40,5 +44,14 @@ class CeleryPublisher(IDomainPublisher):
 
         for route in self._routes:
             call = route(event)
-            if call is not None:
-                self._celery.send_task(call.name, kwargs=call.kwargs)
+            if call is None:
+                continue
+            try:
+                await asyncio.to_thread(self._celery.send_task, call.name, kwargs=call.kwargs)
+            except Exception as exc:
+                log.error(
+                    "event.publish_failed",
+                    event_type=type(event).__name__,
+                    task=call.name,
+                    error=type(exc).__name__,
+                )
