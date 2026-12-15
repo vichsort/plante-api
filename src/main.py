@@ -1,6 +1,7 @@
 import inspect
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from importlib.metadata import version
 
 import structlog
 from fastapi import FastAPI
@@ -44,14 +45,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     log.info("plante.shutdown")
 
 
-def create_app() -> FastAPI:
-    container = Container()
+def create_app(container: Container | None = None) -> FastAPI:
+    if container is None:
+        container = Container()
     wire(container)
 
     app = FastAPI(
         title="PlantE API",
         description="Sistema de identificação e gestão botânica",
-        version="0.0.0",
+        version=version("plante-api"),  # the one in pyproject.toml
         lifespan=lifespan,
     )
 
