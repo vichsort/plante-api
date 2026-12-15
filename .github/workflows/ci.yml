@@ -31,6 +31,9 @@ jobs:
       - name: Camadas (import-linter)
         run: uv run lint-imports
 
+      - name: Shellcheck
+        run: shellcheck -x backup/*.sh
+
       # Testes de contrato (`-m contract`) ficam de fora: chamam as APIs reais e gastam créditos
       - name: Pytest
         run: uv run pytest -q

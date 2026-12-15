@@ -20,7 +20,8 @@ RUN uv sync --frozen --no-dev
 FROM python:3.12-slim AS runtime
 
 # Cria usuário não-root (boa prática de segurança)
-RUN groupadd --system plante && useradd --system --gid plante plante
+# Fixed ids: the backup's restore gives the photos back to them (docker-compose.prod.yaml)
+RUN groupadd --gid 10001 plante && useradd --uid 10001 --gid plante --no-create-home plante
 
 WORKDIR /app
 

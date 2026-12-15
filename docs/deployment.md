@@ -33,6 +33,61 @@ Maintainer commands run inside the container:
 docker compose -f docker-compose.prod.yaml exec api python -m src.bootstrap.quota_admin grant someone@school.org --days 90
 ```
 
+## Backup
+
+A container saves the database and the photos once a day to an R2 bucket, encrypted with
+[age](https://age-encryption.org) before they leave the server (scripts in [`backup/`](../backup)).
+The server only has the public key: not even it can read a backup.
+
+| In the bucket | What it is |
+| :--- | :--- |
+| `db/<time>.dump.age` | The database, one per run (time in UTC), kept for 30 days |
+| `photos/<key>.age` | Every photo the app has, training copies included; each run sends only the new ones |
+| `deleted/<day>/photos/<key>.age` | Photos the app removed, kept for 30 days |
+
+After 30 days nothing is left of an account that was deleted. Redis is not saved: after a restore
+everyone logs in again. Neither is `.env`: keep the provider keys somewhere else.
+
+### Turning it on
+
+1. On your own computer, not the server: `age-keygen -o plante-backup-key.txt`. **Keep that file in
+   your password manager: without it, the backups are useless.**
+2. In Cloudflare, create a private R2 bucket only for this, and an API token with *Object Read &
+   Write* limited to it. The free 10 GB are for the whole account. A bucket lock rule of 29 days on
+   `db/` is worth adding: nobody, not even someone with the server's token, can delete those dumps
+   earlier.
+3. Optional, but it is how you learn that a backup failed or that the server is off: a daily check on
+   [healthchecks.io](https://healthchecks.io).
+4. Fill in the backup variables in `.env` (`COMPOSE_PROFILES=backup` is the switch) and run the
+   usual `up -d --build`.
+5. Run one now, and then do a test restore:
+
+```bash
+docker compose -f docker-compose.prod.yaml run --rm backup backup.sh
+docker compose -f docker-compose.prod.yaml logs backup   # shows when the next one is
+```
+
+### Restoring
+
+On a new server, with the same `.env`, **before** starting the app (the restore refuses a database
+that is not empty):
+
+```bash
+docker compose -f docker-compose.prod.yaml build
+docker compose -f docker-compose.prod.yaml run --rm -v "$PWD/plante-backup-key.txt:/key.txt:ro" restore /key.txt
+docker compose -f docker-compose.prod.yaml up -d
+rm plante-backup-key.txt
+```
+
+It takes the latest dump; for another one, add its name after `/key.txt`. The migrations then bring an
+older dump up to date. Going back to an older day also brings back the accounts deleted since then:
+delete them again.
+
+To test a restore without touching the real service, run **only the second command**, as
+`docker compose -p plante-test -f docker-compose.prod.yaml run …`: it fills a separate database and
+volume. Look inside with the same prefix and `exec db psql -U <DB_USER> <DB_NAME>`, and delete
+everything with `docker compose -p plante-test -f docker-compose.prod.yaml down -v`.
+
 ## Logs
 
 The compose file sets `LOG_FORMAT=json`. Every process writes to stderr, one object per line, with

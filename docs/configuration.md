@@ -38,6 +38,12 @@ has every variable with a comment, and `src/bootstrap/settings.py` has the defau
 | `QUOTA_STANDARD_MAX_PLANTS` / `QUOTA_STANDARD_DAILY_TOKENS` | `3` / `3` | Everyone's quota |
 | `QUOTA_EXTENDED_MAX_PLANTS` / `QUOTA_EXTENDED_DAILY_TOKENS` | `10` / `10` | The quota the maintainer grants |
 | `PROVIDER_DAILY_LIMIT` | `30` | Identifications plus diagnoses per local day, for the whole service (1 Kindwise credit each) |
+| **Backup** | | Read by `docker-compose.prod.yaml`, not by the app ([how to set it up](deployment.md#backup)) |
+| `COMPOSE_PROFILES` | — | `backup` turns the daily backup on |
+| `BACKUP_AT` | `03:30` | Local time (`LOCAL_TIMEZONE`) |
+| `BACKUP_AGE_RECIPIENT` | — | The age **public** key |
+| `BACKUP_R2_ENDPOINT` / `BACKUP_R2_BUCKET` / `BACKUP_R2_KEY_ID` / `BACKUP_R2_SECRET` | — | A bucket only for the backup, with its own token |
+| `BACKUP_PING_URL` | — | Called after each run (`/fail` at the end when it failed), as healthchecks.io expects |
 | **App** | | |
 | `LOCAL_TIMEZONE` | `America/Sao_Paulo` | The local day: watering, streaks, daily quota and the cron |
 | `CORS_ORIGINS` | empty | Sites whose pages may call the API from the browser: exact origins, separated by commas (`https://planteai.org,https://www.planteai.org`). Empty when the site and the API share a domain |

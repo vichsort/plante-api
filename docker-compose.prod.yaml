@@ -33,6 +33,36 @@ x-app: &app
     redis:
       condition: service_healthy
 
+# Only what the scripts need: not the app's secrets
+x-backup: &backup
+  image: plante-backup
+  build: ./backup
+  environment:
+    IMAGES_OWNER: "10001:10001" # the app's user, in the Dockerfile
+    TZ: ${LOCAL_TIMEZONE:-America/Sao_Paulo}
+    PGHOST: db
+    PGUSER: ${DB_USER:?}
+    PGPASSWORD: ${DB_PASSWORD:?}
+    PGDATABASE: ${DB_NAME:?}
+    BACKUP_AT: ${BACKUP_AT:-03:30}
+    BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
+    BACKUP_R2_ENDPOINT: ${BACKUP_R2_ENDPOINT:-}
+    BACKUP_R2_BUCKET: ${BACKUP_R2_BUCKET:-}
+    BACKUP_R2_KEY_ID: ${BACKUP_R2_KEY_ID:-}
+    BACKUP_R2_SECRET: ${BACKUP_R2_SECRET:-}
+    BACKUP_PING_URL: ${BACKUP_PING_URL:-}
+    # Where the app keeps the photos, when it is not the `images` volume
+    STORAGE_BACKEND: ${STORAGE_BACKEND:-local}
+    S3_BUCKET: ${S3_BUCKET:-}
+    S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-}
+    AWS_REGION: ${AWS_REGION:-}
+    AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+    AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+  depends_on:
+    db:
+      condition: service_healthy
+  logging: *logging
+
 services:
   db:
     image: postgres:16-alpine
@@ -118,6 +148,24 @@ services:
       - --schedule=/app/data/beat/celerybeat-schedule
     volumes:
       - beat:/app/data/beat
+
+  # Every day at BACKUP_AT. Off until `.env` has COMPOSE_PROFILES=backup (docs/deployment.md#backup)
+  backup:
+    <<: *backup
+    profiles: [backup]
+    restart: unless-stopped
+    init: true # stops at once instead of finishing its sleep
+    volumes:
+      - images:/images:ro
+
+  # Only by hand: `docker compose ... run --rm restore ...`
+  restore:
+    <<: *backup
+    profiles: [restore]
+    entrypoint: [restore.sh]
+    user: root # to give the photos back to the app's user
+    volumes:
+      - images:/images
 
 volumes:
   postgres:
