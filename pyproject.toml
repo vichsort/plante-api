@@ -21,7 +21,6 @@ dependencies = [
     "redis==5.0.8",
     # --- Workers ---
     "celery==5.4.0",
-    "celery-pool-asyncio==0.2.0",
     # --- Config / Validação ---
     "pydantic==2.9.2",
     "pydantic-settings==2.5.2",
@@ -37,8 +36,6 @@ dependencies = [
     # --- IA ---
     "google-genai==2.4.0",
     "httpx==0.28.1",
-    # --- Storage async ---
-    "aiofiles==25.1.0",
     # --- Imagens (remoção de EXIF antes de qualquer uso) ---
     "pillow==12.3.0",
     "pillow-heif==1.8.1",  # HEIC (iPhone): só abre, a saída é sempre JPEG
@@ -46,8 +43,6 @@ dependencies = [
     "tzdata==2026.2",
     # --- Logs ---
     "structlog==24.4.0",
-    # --- Resiliência ---
-    "tenacity==9.1.4",
     # --- Injeção de dependência ---
     "dependency-injector==4.49.0",
     "greenlet>=3.5.1",
@@ -180,7 +175,6 @@ type = "forbidden"
 source_modules = ["src.shared.domain", "src.modules.*.domain"]
 forbidden_modules = [
     "aioboto3",
-    "aiofiles",
     "alembic",
     "bcrypt",
     "boto3",
@@ -199,7 +193,6 @@ forbidden_modules = [
     "redis",
     "sqlalchemy",
     "starlette",
-    "tenacity",
     "uvicorn",
 ]
 
