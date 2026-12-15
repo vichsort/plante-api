@@ -159,9 +159,10 @@ async def test_full_flow_keeps_training_data_anonymous_after_user_is_deleted(
     identified = await IdentifyPlantUseCase(
         uow=identifications(), sanitizer=MarkingSanitizer(), plant_identifier=_identifier(), storage=storage, publisher=AsyncMock(),
         users=users, wallet=wallet(), budget=make_provider_budget()[0], training=training(), catalog=SpeciesRegistry(SqlAlchemyCatalogUnitOfWork(session_factory)),
+        calendar=CALENDAR,
     ).execute(IdentifyPlantInputDTO(user_id=user.id, image_bytes=b"photo", latitude=-23.5617, longitude=-46.6559))
 
-    await GiveIdentificationFeedbackUseCase(uow=identifications(), training=training()).execute(GiveIdentificationFeedbackInputDTO(
+    await GiveIdentificationFeedbackUseCase(uow=identifications(), training=training(), calendar=CALENDAR).execute(GiveIdentificationFeedbackInputDTO(
         user_id=user.id, identification_id=identified.identification_id,
         verdict=FeedbackVerdict.WRONG, suggested_name="Monstera adansonii",
     ))
@@ -182,9 +183,10 @@ async def test_full_flow_keeps_training_data_anonymous_after_user_is_deleted(
     diagnosis = await DiagnoseHealthUseCase(
         uow=health(), sanitizer=MarkingSanitizer(), health_analyzer=_analyzer(), enricher=enricher, storage=storage,
         users=users, wallet=wallet(), budget=make_provider_budget()[0], training=training(), plants=PlantLookup(garden()),
+        calendar=CALENDAR,
     ).execute(DiagnoseHealthInputDTO(user_id=user.id, user_plant_id=plant.id, image_bytes=b"leaf"))
 
-    await GiveHealthFeedbackUseCase(uow=health(), training=training()).execute(GiveHealthFeedbackInputDTO(
+    await GiveHealthFeedbackUseCase(uow=health(), training=training(), calendar=CALENDAR).execute(GiveHealthFeedbackInputDTO(
         user_id=user.id, health_record_id=diagnosis.record.id, verdict=FeedbackVerdict.CORRECT,
     ))
 
@@ -202,7 +204,7 @@ async def test_full_flow_keeps_training_data_anonymous_after_user_is_deleted(
     # 4. Apagar a planta (soft delete, dizendo que a espécie estava errada) e depois o usuário (hard
     #    delete, como uma exclusão de conta)
     await DeleteUserPlantUseCase(
-        uow=garden(), training=training(), identifications=IdentificationLookup(identifications()),
+        uow=garden(), training=training(), identifications=IdentificationLookup(identifications()), calendar=CALENDAR,
     ).execute(DeleteUserPlantInputDTO(user_id=user.id, user_plant_id=plant.id, reason=RemovalReason.MISIDENTIFIED))
     async with SqlAlchemyTrainingUnitOfWork(session_factory) as dataset:
         feedback = await dataset.training.list_feedback(identification.training_sample_id)

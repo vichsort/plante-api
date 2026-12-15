@@ -11,13 +11,14 @@ from fastapi.testclient import TestClient
 from src.bootstrap.container import Container
 from src.modules.identity.adapters.security.jwt_token_service import JwtTokenService
 from src.modules.identity.domain.ports.token_service import TokenKind
-from src.shared.adapters import CircuitBreaker, RedisClient
+from src.shared.adapters import IMAGES_PATH, CircuitBreaker, RedisClient
 from src.shared.api import (
     CorrelationIdMiddleware,
     RateLimitMiddleware,
     SecurityHeadersMiddleware,
     WindowCounter,
 )
+from src.shared.api.middleware.rate_limit import IMAGES_PREFIX
 from src.shared.domain import InternalError, ServiceUnavailableError, UserId
 
 
@@ -156,6 +157,10 @@ def _rate_limited_app(**kwargs) -> FastAPI:
     def liveness():
         return {"status": "ok"}
 
+    @app.get("/images/{key:path}")
+    def image(key: str):
+        return {"ok": True}
+
     return app
 
 
@@ -176,6 +181,21 @@ def test_rate_limit_scopes_are_independent():
     assert client.get("/api/test").status_code == 429
     # Esgotar o escopo geral não bloqueia o escopo sensível
     assert client.post("/identify").status_code == 200
+
+
+def test_rate_limit_gives_images_their_own_larger_scope():
+    # A garden page loads one image per plant, by IP (an <img> sends no token)
+    client = TestClient(_rate_limited_app(requests_per_minute=1, images_per_minute=3))
+
+    assert client.get("/api/test").status_code == 200
+    assert client.get("/api/test").status_code == 429
+    statuses = [client.get(f"/images/identifications/{n}.jpg").status_code for n in range(4)]
+    assert statuses == [200, 200, 200, 429]
+    assert client.get("/images/x.jpg").headers["X-RateLimit-Limit"] == "3"
+
+
+def test_rate_limit_images_prefix_is_the_storage_route() -> None:
+    assert IMAGES_PREFIX == f"{IMAGES_PATH}/"
 
 
 def test_rate_limit_skips_exempt_paths():

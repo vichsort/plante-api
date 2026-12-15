@@ -29,7 +29,7 @@ def _encode(fmt: str, size: tuple[int, int] = (10, 10), mode: str = "RGB") -> by
     return output.getvalue()
 
 
-def test_fixture_photo_really_has_gps() -> None:
+async def test_fixture_photo_really_has_gps() -> None:
     # Act
     with Image.open(io.BytesIO(_photo_with_exif())) as image:
         gps = image.getexif().get_ifd(_GPS_IFD)
@@ -38,9 +38,9 @@ def test_fixture_photo_really_has_gps() -> None:
     assert gps
 
 
-def test_removes_all_metadata() -> None:
+async def test_removes_all_metadata() -> None:
     # Act
-    cleaned = PillowImageSanitizer().sanitize(_photo_with_exif())
+    cleaned = await PillowImageSanitizer().sanitize(_photo_with_exif())
 
     # Assert
     with Image.open(io.BytesIO(cleaned)) as image:
@@ -50,9 +50,9 @@ def test_removes_all_metadata() -> None:
         assert "icc_profile" not in image.info
 
 
-def test_applies_orientation_before_removing_it() -> None:
+async def test_applies_orientation_before_removing_it() -> None:
     # Act: orientação 6 = girar 90°
-    cleaned = PillowImageSanitizer().sanitize(_photo_with_exif(orientation=6))
+    cleaned = await PillowImageSanitizer().sanitize(_photo_with_exif(orientation=6))
 
     # Assert: a foto 40x20 sai em pé (20x40)
     with Image.open(io.BytesIO(cleaned)) as image:
@@ -60,16 +60,16 @@ def test_applies_orientation_before_removing_it() -> None:
 
 
 @pytest.mark.parametrize(("fmt", "mode"), [("PNG", "RGBA"), ("WEBP", "RGB"), ("JPEG", "L")])
-def test_supported_formats_become_rgb_jpeg(fmt: str, mode: str) -> None:
+async def test_supported_formats_become_rgb_jpeg(fmt: str, mode: str) -> None:
     # Act
-    cleaned = PillowImageSanitizer().sanitize(_encode(fmt, mode=mode))
+    cleaned = await PillowImageSanitizer().sanitize(_encode(fmt, mode=mode))
 
     # Assert
     with Image.open(io.BytesIO(cleaned)) as image:
         assert (image.format, image.mode) == ("JPEG", "RGB")
 
 
-def test_iphone_heic_becomes_jpeg_without_metadata() -> None:
+async def test_iphone_heic_becomes_jpeg_without_metadata() -> None:
     # Arrange: before, HEIC was rejected with PLANTE_4001
     exif = Image.Exif()
     exif[_CAMERA_MAKE] = "PhoneMaker"
@@ -78,7 +78,7 @@ def test_iphone_heic_becomes_jpeg_without_metadata() -> None:
     Image.new("RGB", (40, 20), color=(30, 120, 40)).save(heic, format="HEIF", exif=exif)
 
     # Act
-    cleaned = PillowImageSanitizer().sanitize(heic.getvalue())
+    cleaned = await PillowImageSanitizer().sanitize(heic.getvalue())
 
     # Assert
     with Image.open(io.BytesIO(cleaned)) as image:
@@ -87,13 +87,13 @@ def test_iphone_heic_becomes_jpeg_without_metadata() -> None:
 
 
 @pytest.mark.parametrize("payload", [b"not an image", b"", _encode("GIF", mode="P"), _encode("BMP")])
-def test_rejects_unsupported_or_unreadable_files(payload: bytes) -> None:
+async def test_rejects_unsupported_or_unreadable_files(payload: bytes) -> None:
     # Act & Assert
     with pytest.raises(InvalidImageError):
-        PillowImageSanitizer().sanitize(payload)
+        await PillowImageSanitizer().sanitize(payload)
 
 
-def test_rejects_images_too_large_to_decode() -> None:
+async def test_rejects_images_too_large_to_decode() -> None:
     # Act & Assert: 8000x8000 = 64 MP; em PNG de 1 bit o arquivo é pequeno, mas descomprimido não
     with pytest.raises(InvalidImageError):
-        PillowImageSanitizer().sanitize(_encode("PNG", size=(8000, 8000), mode="1"))
+        await PillowImageSanitizer().sanitize(_encode("PNG", size=(8000, 8000), mode="1"))

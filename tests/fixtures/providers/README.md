@@ -1,20 +1,24 @@
-# Respostas reais dos provedores de IA
+# Real answers from the AI providers
 
-Capturadas em 2026-10-14 contra as APIs reais (Kindwise `plant.id/api/v3`, PlantNet `v2/identify/all`),
-com as imagens públicas do Wikimedia Commons `Monstera_deliciosa3.jpg` e `Cat_November_2010-1a.jpg`.
-Removidos: `access_token` e imagem enviada (`input.images`) do Kindwise; hash da imagem (`query.images`) do PlantNet.
+Captured on 2026-10-14 against the real APIs (Kindwise `plant.id/api/v3`, PlantNet
+`v2/identify/all`), with the public Wikimedia Commons images `Monstera_deliciosa3.jpg` and
+`Cat_November_2010-1a.jpg`. Removed: Kindwise's `access_token` and the uploaded image
+(`input.images`); PlantNet's image hash (`query.images`).
 
-| Arquivo | Requisição | Resposta |
+| File | Request | Answer |
 |---|---|---|
-| `kindwise/identification_monstera.json` | foto de Monstera | 201, `is_plant.binary: true` |
-| `kindwise/identification_cat.json` | foto de gato | 201, `is_plant.binary: false`, sugere "Magnolia kobus" 6% |
-| `kindwise/health_assessment_cat.json` | foto de gato | 201, `is_plant.binary: false`, sugere "Lepidoptera" |
-| `plantnet/identify_monstera.json` | multipart, Monstera | 200, Monstera deliciosa 85,8% |
-| `plantnet/identify_cat_404.json` | multipart, gato | 404 `Species not found` |
-| `plantnet/identify_invalid_file_400.json` | multipart, bytes aleatórios | 400 `Unsupported file type` |
-| `plantnet/identify_json_body_415.json` | JSON com base64 (formato antigo do adapter) | 415 |
+| `kindwise/identification_monstera.json` | a Monstera photo | 201, `is_plant.binary: true` |
+| `kindwise/identification_cat.json` | a cat photo | 201, `is_plant.binary: false`, suggests "Magnolia kobus" 6% |
+| `kindwise/health_assessment_cat.json` | a cat photo | 201, `is_plant.binary: false`, suggests "Lepidoptera" |
+| `plantnet/identify_monstera.json` | multipart, Monstera | 200, Monstera deliciosa 85.8% |
+| `plantnet/identify_cat_404.json` | multipart, cat | 404 `Species not found` |
+| `plantnet/identify_invalid_file_400.json` | multipart, random bytes | 400 `Unsupported file type` |
+| `plantnet/identify_json_body_415.json` | JSON with base64 (the adapter's old format) | 415 |
 
-Respostas só em texto (não salvas como arquivo):
-- Kindwise 400 para bytes que não são imagem: `Invalid image data` (identification e health_assessment).
-- Kindwise 400 para payload sem `images`: `Images have to be list of base64 strings`; `images` com tipo errado → 500 HTML.
-- PlantNet 400 para `organs` inválido ou desbalanceado com `images` (erro nosso, não da imagem).
+Answers seen only as text (not saved as files):
+- Kindwise 400 for bytes that are not an image: `Invalid image data` (identification and
+  health_assessment).
+- Kindwise 400 for a payload without `images`: `Images have to be list of base64 strings`;
+  `images` with the wrong type → a 500 HTML page.
+- PlantNet 400 for invalid `organs`, or `organs` not matching `images` (our error, not the
+  image's).

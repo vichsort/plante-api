@@ -4,12 +4,12 @@ Decided on 2026-10-19: before the label engine uses anything the providers retur
 sent yet; the maintainer sends them when ready ("depois, calma"). The reading of the terms below
 is ours, not legal advice: that is exactly why we ask.
 
-Related: the terms table in `src/modules/training/README.md` and the funding decision in
-`2026-10-19-funding-and-quota.md`.
+Related: the terms table in [`../dataset-and-model.md`](../dataset-and-model.md) and the funding decision in
+[`funding-and-quota.md`](funding-and-quota.md).
 
 ## Before sending
 
-- [ ] Paid plan replaced by donations (the quota refactor): the email can say there is no paid
+- [x] Paid plan replaced by donations (the quota refactor): the email can say there is no paid
       tier, which is what makes the research request credible.
 - [ ] Project email (e.g. contato@planteai.org), not a personal one.
 - [ ] An "About" page on planteai.org to link: origin in a class project of the maintainer's

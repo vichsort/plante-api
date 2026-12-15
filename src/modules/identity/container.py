@@ -30,6 +30,9 @@ from src.modules.identity.domain.use_cases.login import LoginUseCase
 from src.modules.identity.domain.use_cases.logout import LogoutUseCase
 from src.modules.identity.domain.use_cases.refresh_token import RefreshTokenUseCase
 from src.modules.identity.domain.use_cases.register_user import RegisterUserUseCase
+from src.modules.identity.domain.use_cases.resend_verification import (
+    ResendVerificationUseCase,
+)
 from src.modules.identity.domain.use_cases.update_location import (
     UpdateLocationFallbackUseCase,
 )
@@ -123,6 +126,14 @@ class IdentityContainer(containers.DeclarativeContainer):
         uow=unit_of_work,
         otp_repo=otp_repository,
     )
+    resend_verification_use_case = providers.Factory(
+        ResendVerificationUseCase,
+        uow=unit_of_work,
+        otp_repo=otp_repository,
+        hasher=password_hasher,
+        publisher=publisher,
+        verification_required=email_verification_required,
+    )
     login_use_case = providers.Factory(
         LoginUseCase,
         uow=unit_of_work,
@@ -145,7 +156,7 @@ class IdentityContainer(containers.DeclarativeContainer):
         uow=unit_of_work,
         otp_repo=otp_repository,
         hasher=password_hasher,
-        email_sender=email_sender,
+        publisher=publisher,
         verification_required=email_verification_required,
     )
     change_password_use_case = providers.Factory(

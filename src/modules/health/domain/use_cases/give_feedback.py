@@ -10,7 +10,7 @@ from src.modules.training import (
     HealthLabel,
     ITrainingRecorder,
 )
-from src.shared.domain import UserId
+from src.shared.domain import LocalCalendar, UserId
 
 
 @dataclass(frozen=True)
@@ -25,9 +25,10 @@ class GiveHealthFeedbackUseCase:
 
     raises = (HealthRecordNotFoundError,)
 
-    def __init__(self, uow: IHealthUnitOfWork, training: ITrainingRecorder) -> None:
+    def __init__(self, uow: IHealthUnitOfWork, training: ITrainingRecorder, calendar: LocalCalendar) -> None:
         self.uow = uow
         self.training = training
+        self.calendar = calendar
 
     async def execute(self, dto: GiveHealthFeedbackInputDTO) -> None:
         async with self.uow as uow:
@@ -39,6 +40,6 @@ class GiveHealthFeedbackUseCase:
                 HealthLabel(record.training_sample_id),
                 dto.verdict,
                 FeedbackOrigin.EXPLICIT,
-                given_on=datetime.now(UTC).date(),
+                given_on=self.calendar.date_of(datetime.now(UTC)),
             )
             await uow.commit()

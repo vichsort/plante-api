@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date
 
 # 1 casa decimal ≈ 11 km: mostra em que região uma planta é comum sem apontar uma casa
 _GRID_DECIMALS = 1
@@ -37,6 +37,9 @@ class TrainingLocation:
         )
 
 
-def month_of(moment: datetime) -> date:
-    """Período de uma amostra de treino: só o mês (o horário exato não entra no dataset)."""
-    return date(moment.year, moment.month, 1)
+def month_of(day: date) -> date:
+    """
+    Period of a training sample: only the month (the exact time stays out of the dataset). `day`
+    is the local calendar day (`LocalCalendar`), like every other date in the dataset.
+    """
+    return date(day.year, day.month, 1)

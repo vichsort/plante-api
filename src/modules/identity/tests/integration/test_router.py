@@ -103,6 +103,24 @@ def test_verify_email_confirms(api: _App) -> None:
     assert (response.status_code, response.json()["data"]["message"]) == (200, "Email verified successfully.")
 
 
+def test_resend_verification_returns_the_account_to_verify(api: _App) -> None:
+    # Arrange
+    user = make_user(email="integration@plante.org", is_verified=False)
+    use_case = api.use_case(api.container.resend_verification_use_case, user)
+
+    # Act
+    response = api.client.post(
+        "/auth/resend-verification", json={"email": "integration@plante.org", "password": "SecretPassword123"},
+    )
+
+    # Assert: the id goes to `/auth/verify-email` with the code
+    assert response.status_code == 200
+    assert response.json()["data"] == {
+        "user_id": str(user.id), "email": "integration@plante.org", "status": "pending_verification",
+    }
+    assert use_case.execute.await_args.args[0].email == "integration@plante.org"
+
+
 def test_login_returns_the_tokens(api: _App) -> None:
     # Arrange
     api.use_case(api.container.login_use_case, LoginResult(access_token="access", refresh_token="refresh"))

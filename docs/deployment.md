@@ -1,0 +1,69 @@
+# Deployment
+
+The first target is a home server behind Cloudflare, with very little traffic; AWS may come later.
+Variables are described in [configuration.md](configuration.md).
+
+## Processes
+
+One image (`Dockerfile`) runs everything:
+
+- the API (default command: `uvicorn src.main:app --proxy-headers`);
+- the worker: `celery -A src.workers worker --loglevel=info`;
+- the scheduler: `celery -A src.workers beat --loglevel=info`, **one instance only**.
+
+Before starting a new version, run the migrations: `alembic upgrade head`. Nothing runs them on
+its own yet (a deploy step or a one-off service in the compose file).
+
+Known gap: the image runs as the `plante` user, which cannot write to `/app`. With local storage,
+mount the images folder as a volume that user owns, and point beat's schedule file somewhere
+writable (`--schedule /path/celerybeat-schedule`).
+
+## Reverse proxy
+
+- Cap the request body at ~16 MB. The API refuses photos over 15 MB, but only after Starlette has
+  spooled the whole body to disk; only the proxy stops it earlier.
+- Keep `/health/*` internal.
+- Set `FORWARDED_ALLOW_IPS` to the proxy's address (or `cloudflared`'s, with a Cloudflare Tunnel,
+  which opens no ports and hides the home IP). Otherwise the rate limit sees every client as the
+  proxy.
+
+## Image storage
+
+The database keeps keys, not URLs, so moving between backends is copying files. Rules in
+`src/shared/README.md`.
+
+- **`local`** (default): set `STORAGE_LOCAL_ROOT` and `PUBLIC_API_URL`. In Docker, the folder is a
+  volume shared by the API and the workers. Back it up: the training dataset lives there.
+- **Cloudflare R2**: enable R2 in the Cloudflare dashboard (it asks for a card), create the bucket
+  and an API token, then `STORAGE_BACKEND=s3`, `S3_ENDPOINT_URL`, `AWS_REGION=auto`, `S3_BUCKET`
+  and the keys.
+
+## Email
+
+Rules in `src/modules/identity/README.md`.
+
+- **No provider yet:** `EMAIL_VERIFICATION_REQUIRED=false`. Accounts are born verified and an
+  email change applies at once. Accepted risks: someone signing up with an address that is not
+  theirs (fixed by hand) and throwaway accounts (held back by the captcha and the daily cap).
+- **With a provider:** a free account (Resend 3,000 a month, Brevo 300 a day), its SPF/DKIM
+  records in Cloudflare's DNS (Resend uses its own subdomain and leaves email forwarding alone),
+  `EMAIL_BACKEND=smtp` and `SMTP_*`, then `EMAIL_VERIFICATION_REQUIRED=true`.
+- There is no password reset yet: it depends on email.
+
+## Captcha
+
+Cloudflare dashboard → Turnstile → Add widget, hostnames = the site's domain and `localhost`,
+Managed mode. The site key goes in the site (the token is sent as `captcha_token` to
+`/auth/register`); the secret goes in `TURNSTILE_SECRET_KEY`.
+
+## Terms
+
+The text lives on the site. It must say that photos are sent to the identification providers
+(Kindwise may train on them and redistribute them under CC BY-SA 4.0, T&C 17.5) and become an
+anonymous dataset. Then set `TERMS_URL`, and raise `TERMS_VERSION` whenever the text changes. The
+site reads `GET /terms` and sends `accepted_terms_version` on sign-up.
+
+## Provider credits
+
+Each `/identify` and `/diagnose` spends one Kindwise credit. Set `PROVIDER_DAILY_LIMIT` to what the
+credits bought can sustain, and match the limit in the Kindwise dashboard.

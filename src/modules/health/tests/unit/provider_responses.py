@@ -25,5 +25,5 @@ def respond_with(monkeypatch: pytest.MonkeyPatch, response: httpx.Response) -> l
         return response
 
     transport = httpx.MockTransport(handler)
-    monkeypatch.setattr(httpx, "AsyncClient", lambda: _RealAsyncClient(transport=transport))
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: _RealAsyncClient(transport=transport, **kwargs))
     return sent

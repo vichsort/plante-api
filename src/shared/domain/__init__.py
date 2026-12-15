@@ -3,6 +3,7 @@ from src.shared.domain.events import DomainEvent
 from src.shared.domain.exceptions import (
     ExternalServiceError,
     ImageNotFoundError,
+    ImageTooLargeError,
     InternalError,
     InvalidImageError,
     InvalidRequestError,
@@ -33,6 +34,7 @@ __all__ = [
     "IUnitOfWork",
     "ImageNotFoundError",
     "InternalError",
+    "ImageTooLargeError",
     "InvalidImageError",
     "InvalidRequestError",
     "JsonObject",

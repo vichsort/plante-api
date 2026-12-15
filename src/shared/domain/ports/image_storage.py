@@ -27,8 +27,12 @@ class IImageStorage(ABC):
         self,
         external_url: str,
         scientific_name: str,
-    ) -> str:
-        """Downloads an external URL (Kindwise) and stores it. Returns the key."""
+    ) -> str | None:
+        """
+        Downloads an external URL (a provider's reference image) and stores it. Returns the key, or
+        None when the link fails (unreachable, 404, timeout): a reference image is an extra, and
+        losing one must not fail the paid answer it came with. Storage failures still raise.
+        """
         ...
 
     @abstractmethod

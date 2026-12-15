@@ -11,5 +11,8 @@ class IDomainPublisher(ABC):
     
     @abstractmethod
     async def publish(self, event: DomainEvent) -> None:
-        """Publica um evento para ser consumido pelos listeners interessados."""
+        """
+        Publica um evento para ser consumido pelos listeners interessados. Best effort: never
+        raises (callers publish after their commit); a failure is logged.
+        """
         ...

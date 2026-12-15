@@ -17,7 +17,7 @@ from src.modules.identity.tests.fakes import (
     PlainHasher,
     make_user,
 )
-from src.shared.domain import ExternalServiceError, UserId
+from src.shared.domain import ExternalServiceError, ServiceUnavailableError, UserId
 from src.shared.tests.fakes import RecordingImageStorage
 
 PASSWORD = "Secret1password"
@@ -26,6 +26,11 @@ PASSWORD = "Secret1password"
 class _BrokenStorage(RecordingImageStorage):
     async def delete_user_images(self, user_id: UserId) -> int:
         raise ExternalServiceError(service="S3", retryable=True)
+
+
+class _RedisDownTokens(InMemoryTokenRepository):
+    async def delete_refresh_token(self, user_id: UserId) -> None:
+        raise ServiceUnavailableError()
 
 
 @dataclass
@@ -82,3 +87,17 @@ async def test_the_account_goes_even_if_the_photos_cannot() -> None:
     # Assert: logged for a manual cleanup of the user's prefix
     assert await delete.uow.users.get_by_id(delete.user.id) is None
     assert any(entry["event"] == "account.photos_not_deleted" for entry in logs)
+
+
+async def test_the_photos_go_even_if_the_session_cannot_be_revoked() -> None:
+    # Arrange: Redis down after the commit; a retry would only find "user not found" (LGPD)
+    delete = _Delete(tokens=_RedisDownTokens())
+
+    # Act
+    with capture_logs() as logs:
+        await delete.run()
+
+    # Assert
+    assert delete.storage.deleted_users == [delete.user.id]
+    assert await delete.uow.users.get_by_id(delete.user.id) is None
+    assert any(entry["event"] == "account.session_not_revoked" for entry in logs)

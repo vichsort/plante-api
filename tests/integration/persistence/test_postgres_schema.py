@@ -25,6 +25,7 @@ from src.modules.health.adapters.persistence.repositories.health_record import (
     HealthRecordRepository,
 )
 from src.modules.identity.adapters.persistence.repositories.user import UserRepository
+from src.modules.identity.domain.exceptions import EmailAlreadyInUseError
 from src.modules.training import (
     FeedbackOrigin,
     FeedbackVerdict,
@@ -158,10 +159,11 @@ async def test_enum_column_rejects_unknown_value(db_session: AsyncSession) -> No
 # --- Unicidade -------------------------------------------------------------------------------
 
 async def test_duplicate_email_violates_unique_constraint(db_session: AsyncSession) -> None:
+    # The repository turns the unique violation into the domain conflict
     repo = UserRepository(db_session)
     await repo.save(make_user(email="dup@plante.org"))
 
-    with pytest.raises(IntegrityError, match="ix_users_email|unique"):
+    with pytest.raises(EmailAlreadyInUseError):
         async with db_session.begin_nested():
             await repo.save(make_user(email="dup@plante.org"))
 
@@ -171,7 +173,7 @@ async def test_email_is_stored_normalized_and_unique_regardless_of_case(db_sessi
     await repo.save(make_user(email=" Case@Plante.org "))
 
     assert await repo.get_by_email("case@plante.org") is not None
-    with pytest.raises(IntegrityError):
+    with pytest.raises(EmailAlreadyInUseError):
         async with db_session.begin_nested():
             await repo.save(make_user(email="CASE@plante.org"))
 

@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 
 from sqlalchemy import select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.modules.catalog.adapters.persistence.mappers.plant_species import (
@@ -15,6 +16,7 @@ from src.modules.catalog.domain.entities.plant_species import (
 )
 from src.modules.catalog.domain.ports.species_repository import IPlantSpeciesRepository
 from src.modules.catalog.domain.value_objects.ids import PlantSpeciesId
+from src.shared.adapters import insert_values
 
 
 class PlantSpeciesRepository(IPlantSpeciesRepository):
@@ -27,6 +29,19 @@ class PlantSpeciesRepository(IPlantSpeciesRepository):
         model = await self._session.merge(model)
         await self._session.flush()
         return PlantSpeciesMapper.to_domain(model)
+
+    async def add_if_absent(self, species: PlantSpecies) -> PlantSpecies:
+        # Two identifications of a new species at once: the second waits for the first and keeps its row
+        stmt = (
+            insert(PlantSpeciesModel)
+            .values(insert_values(PlantSpeciesMapper.to_model(species)))
+            .on_conflict_do_nothing(index_elements=[PlantSpeciesModel.scientific_name])
+        )
+        await self._session.execute(stmt)
+        registered = await self.get_by_scientific_name(species.scientific_name)
+        if registered is None:
+            raise LookupError(f"Species {species.scientific_name} was neither inserted nor found.")
+        return registered
 
     async def get_by_id(self, species_id: PlantSpeciesId) -> PlantSpecies | None:
         stmt = select(PlantSpeciesModel).where(PlantSpeciesModel.id == species_id)

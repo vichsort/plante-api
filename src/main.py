@@ -8,6 +8,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 
 from src.bootstrap.connections import close_connections
 from src.bootstrap.container import Container
+from src.bootstrap.settings import check_startup_settings
 from src.bootstrap.wiring import wire
 from src.shared.adapters import CircuitBreaker
 from src.shared.api import (
@@ -27,6 +28,7 @@ log = structlog.stdlib.get_logger()
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     container = app.state.container
+    check_startup_settings(container.settings())
 
     # init/shutdown_resources só retornam awaitable quando há Resources assíncronos
     if inspect.isawaitable(result := container.init_resources()):

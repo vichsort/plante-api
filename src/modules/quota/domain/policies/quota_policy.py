@@ -28,7 +28,7 @@ class QuotaPolicy:
     def can_spend(self, quota: Quota, cost: FeatureCost, now: datetime, today: date) -> bool:
         return self._limits(quota, now).can_consume(cost, quota.tokens_used_on(today))
 
-    def _enforce_can_spend(self, quota: Quota, cost: FeatureCost, now: datetime, today: date) -> None:
+    def enforce_can_spend(self, quota: Quota, cost: FeatureCost, now: datetime, today: date) -> None:
         if not self.can_spend(quota, cost, now, today):
             raise DailyQuotaExceededError(
                 quota=quota.active_level(now),
@@ -38,11 +38,11 @@ class QuotaPolicy:
 
     def enforce_can_identify_plant(self, quota: Quota, now: datetime, today: date) -> None:
         """Tokens for one identification. The garden limit is not checked: identifying adds no plant."""
-        self._enforce_can_spend(quota, FeatureCost.IDENTIFY, now, today)
+        self.enforce_can_spend(quota, FeatureCost.IDENTIFY, now, today)
 
     def enforce_can_diagnose(self, quota: Quota, now: datetime, today: date) -> None:
         """Tokens for the basic diagnosis (the Gemini add-on is charged apart, if it fits)."""
-        self._enforce_can_spend(quota, FeatureCost.DIAGNOSIS, now, today)
+        self.enforce_can_spend(quota, FeatureCost.DIAGNOSIS, now, today)
 
     def can_enrich_diagnosis(self, quota: Quota, now: datetime, today: date) -> bool:
         """Do the diagnosis and the Gemini add-on both fit? If not, the diagnosis is Kindwise only."""

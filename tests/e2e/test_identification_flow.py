@@ -2,6 +2,7 @@
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.shared.api import MAX_IMAGE_BYTES
 from tests.e2e.conftest import CAMERA_MAKE, Api, jpeg
 
 
@@ -47,6 +48,19 @@ async def test_file_that_is_not_an_image_is_rejected(api: Api) -> None:
     # Assert
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "PLANTE_4001_INVALID_IMAGE"
+    assert api.fakes.identifier.received == []
+
+
+async def test_file_over_the_size_cap_is_refused_before_anything_runs(api: Api) -> None:
+    # Arrange
+    headers = await api.signed_up()
+
+    # Act
+    response = await api.identify(headers, b"x" * (MAX_IMAGE_BYTES + 1))
+
+    # Assert
+    assert response.status_code == 413
+    assert response.json()["error"]["code"] == "PLANTE_4003_IMAGE_TOO_LARGE"
     assert api.fakes.identifier.received == []
 
 

@@ -2,7 +2,7 @@ import uuid
 from datetime import UTC, datetime
 from enum import Enum, StrEnum
 
-from sqlalchemy import UUID, DateTime
+from sqlalchemy import UUID, DateTime, inspect
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -16,6 +16,19 @@ def enum_values(enum_cls: type[Enum]) -> list[str]:
 
 class Base(DeclarativeBase):
     pass
+
+
+def insert_values(model: Base) -> dict[str, object]:
+    """
+    The columns a new (transient) model sets, keyed by column name, for a Core `insert` (such as
+    `ON CONFLICT DO NOTHING`). Columns it leaves unset are left out, so their defaults still apply.
+    """
+    state = inspect(model)
+    return {
+        attr.columns[0].key: state.dict[attr.key]
+        for attr in state.mapper.column_attrs
+        if attr.key in state.dict
+    }
 
 class AuditMixin:
     id: Mapped[uuid.UUID] = mapped_column(

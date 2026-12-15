@@ -18,7 +18,7 @@ from src.modules.training import (
     IdentificationLabel,
     ITrainingRecorder,
 )
-from src.shared.domain import UserId
+from src.shared.domain import LocalCalendar, UserId
 
 log = structlog.stdlib.get_logger()
 
@@ -47,10 +47,17 @@ class DeleteUserPlantUseCase:
 
     raises = (PlantNotFoundError,)
 
-    def __init__(self, uow: IGardenUnitOfWork, training: ITrainingRecorder, identifications: IIdentificationLookup) -> None:
+    def __init__(
+        self,
+        uow: IGardenUnitOfWork,
+        training: ITrainingRecorder,
+        identifications: IIdentificationLookup,
+        calendar: LocalCalendar,
+    ) -> None:
         self.uow = uow
         self.training = training
         self.identifications = identifications
+        self.calendar = calendar
 
     async def execute(self, dto: DeleteUserPlantInputDTO) -> None:
         async with self.uow as uow:
@@ -70,5 +77,5 @@ class DeleteUserPlantUseCase:
             return
         verdict, origin = _SIGNAL[reason]
         await self.training.record_feedback(
-            IdentificationLabel(identification.training_sample_id), verdict, origin, given_on=datetime.now(UTC).date(),
+            IdentificationLabel(identification.training_sample_id), verdict, origin, given_on=self.calendar.date_of(datetime.now(UTC)),
         )

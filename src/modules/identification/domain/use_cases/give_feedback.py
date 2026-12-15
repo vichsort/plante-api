@@ -12,7 +12,7 @@ from src.modules.training import (
     IdentificationLabel,
     ITrainingRecorder,
 )
-from src.shared.domain import UserId
+from src.shared.domain import LocalCalendar, UserId
 
 
 @dataclass(frozen=True)
@@ -32,9 +32,10 @@ class GiveIdentificationFeedbackUseCase:
 
     raises = (IdentificationNotFoundError,)
 
-    def __init__(self, uow: IIdentificationUnitOfWork, training: ITrainingRecorder) -> None:
+    def __init__(self, uow: IIdentificationUnitOfWork, training: ITrainingRecorder, calendar: LocalCalendar) -> None:
         self.uow = uow
         self.training = training
+        self.calendar = calendar
 
     async def execute(self, dto: GiveIdentificationFeedbackInputDTO) -> None:
         async with self.uow as uow:
@@ -46,6 +47,6 @@ class GiveIdentificationFeedbackUseCase:
                 IdentificationLabel(identification.training_sample_id, dto.suggested_name),
                 dto.verdict,
                 FeedbackOrigin.EXPLICIT,
-                given_on=datetime.now(UTC).date(),
+                given_on=self.calendar.date_of(datetime.now(UTC)),
             )
             await uow.commit()

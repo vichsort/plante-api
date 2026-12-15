@@ -1,6 +1,6 @@
 """quotas: standard and extended levels
 
-There is no paid plan (docs/decisions/2026-10-19-funding-and-quota.md): `subscriptions` becomes
+There is no paid plan (docs/decisions/funding-and-quota.md): `subscriptions` becomes
 `quotas`, its `tier` column becomes `level`, and the `subscriptionTier` type becomes `quotaLevel`
 with `FREE`/`PRO` renamed to `standard`/`extended` (metadata only, rows are not rewritten).
 

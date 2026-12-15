@@ -1,3 +1,4 @@
+import asyncio
 import io
 import warnings
 
@@ -23,7 +24,11 @@ class PillowImageSanitizer(IImageSanitizer):
     sempre JPEG.
     """
 
-    def sanitize(self, image_bytes: bytes) -> bytes:
+    async def sanitize(self, image_bytes: bytes) -> bytes:
+        # Pillow releases the GIL while decoding and encoding: in a thread, the event loop keeps serving
+        return await asyncio.to_thread(self._sanitize, image_bytes)
+
+    def _sanitize(self, image_bytes: bytes) -> bytes:
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("error", Image.DecompressionBombWarning)

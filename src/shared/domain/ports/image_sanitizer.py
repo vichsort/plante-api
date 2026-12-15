@@ -10,9 +10,10 @@ class IImageSanitizer(ABC):
     """
 
     @abstractmethod
-    def sanitize(self, image_bytes: bytes) -> bytes:
+    async def sanitize(self, image_bytes: bytes) -> bytes:
         """
         Devolve a imagem em JPEG, sem metadados. Lança `InvalidImageError` se os bytes não forem
-        uma imagem suportada (JPEG, PNG, WebP) ou se a imagem for grande demais.
+        uma imagem suportada (JPEG, PNG, WebP) ou se a imagem for grande demais. Async because
+        decoding a 48 MP photo takes long enough to stall every other request on the event loop.
         """
         ...

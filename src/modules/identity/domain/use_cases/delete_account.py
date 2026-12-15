@@ -9,6 +9,7 @@ from src.modules.identity.domain.ports.unit_of_work import IIdentityUnitOfWork
 from src.shared.domain import (
     ExternalServiceError,
     IImageStorage,
+    ServiceUnavailableError,
     UserId,
     UserNotFoundError,
 )
@@ -33,6 +34,7 @@ class DeleteAccountUseCase:
       user meanwhile).
     - The photos go after the commit. If the storage fails, the account is still gone and the
       failure is logged for a manual cleanup: the photos live under the user's own prefix.
+    - Photos before the session: Redis down must not leave the photos behind (logged too).
     """
 
     raises = (InvalidCredentialsError, UserNotFoundError)
@@ -59,10 +61,16 @@ class DeleteAccountUseCase:
             await uow.users.delete(user.id)
             await uow.commit()
 
-        await self.token_repo.delete_refresh_token(user.id)
+        # After the commit nothing may stop the photos: a retry only finds "user not found"
         try:
             deleted = await self.storage.delete_user_images(user.id)
         except ExternalServiceError as exc:
             log.error("account.photos_not_deleted", user_id=str(user.id), error=exc.message)
         else:
             log.info("account.deleted", user_id=str(user.id), photos_deleted=deleted)
+
+        try:
+            await self.token_repo.delete_refresh_token(user.id)
+        except ServiceUnavailableError:
+            # Accepted: the account and everything it owned are gone, so a leftover refresh reaches nothing
+            log.error("account.session_not_revoked", user_id=str(user.id))

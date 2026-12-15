@@ -46,6 +46,15 @@ class InvalidVerificationCodeError(PlantEError):
         super().__init__(message=message)
 
 
+class TooManyCodeAttemptsError(PlantEError):
+    """Too many wrong guesses at the verification code: it was discarded, request a new one."""
+    code = "PLANTE_4104_TOO_MANY_CODE_ATTEMPTS"
+    status_code = 400
+
+    def __init__(self) -> None:
+        super().__init__(message="Too many attempts at this verification code. Request a new code.")
+
+
 class CaptchaFailedError(PlantEError):
     """The captcha token is missing, invalid, expired or already used: solve the captcha again."""
     code = "PLANTE_4103_CAPTCHA_FAILED"

@@ -59,7 +59,7 @@ class GardenContainer(containers.DeclarativeContainer):
         storage=storage,
     )
     delete_plant_use_case = providers.Factory(
-        DeleteUserPlantUseCase, uow=unit_of_work, training=training, identifications=identifications,
+        DeleteUserPlantUseCase, uow=unit_of_work, training=training, identifications=identifications, calendar=calendar,
     )
     water_plant_use_case = providers.Factory(
         WaterPlantUseCase,

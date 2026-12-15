@@ -5,6 +5,7 @@ endpoints diferentes, cada um com o próprio adapter e contrato de resposta no m
 import httpx
 
 from src.shared.adapters.providers.errors import translate_provider_errors
+from src.shared.adapters.providers.http import PROVIDER_TIMEOUT
 from src.shared.adapters.providers.json_body import parse_json_object
 from src.shared.domain import JsonObject
 
@@ -21,7 +22,7 @@ class KindwiseClient:
         self._headers = {"Api-Key": api_key}
 
     async def post(self, endpoint: str, payload: JsonObject, params: dict[str, str] | None = None) -> JsonObject:
-        async with translate_provider_errors(SERVICE, invalid_image_markers=_INVALID_IMAGE_MARKERS), httpx.AsyncClient() as client:
+        async with translate_provider_errors(SERVICE, invalid_image_markers=_INVALID_IMAGE_MARKERS), httpx.AsyncClient(timeout=PROVIDER_TIMEOUT) as client:
             response = await client.post(
                 f"{_BASE_URL}{endpoint}",
                 headers=self._headers,

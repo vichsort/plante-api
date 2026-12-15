@@ -35,6 +35,13 @@ async def _charge(factory: async_sessionmaker[AsyncSession], user_id: UserId, co
         await caller.commit()
 
 
+async def _refund(factory: async_sessionmaker[AsyncSession], user_id: UserId, cost: FeatureCost) -> None:
+    caller = _uow(factory)
+    async with caller:
+        await TokenWallet(_uow(factory), CALENDAR, POLICY).refund(user_id, cost, NOW)
+        await caller.commit()
+
+
 async def test_user_without_a_row_has_the_standard_quota(session_factory: async_sessionmaker[AsyncSession]) -> None:
     # Arrange
     wallet = TokenWallet(_uow(session_factory), CALENDAR, POLICY)
@@ -57,6 +64,38 @@ async def test_charges_add_up_until_the_quota_is_spent(
     # Assert
     with pytest.raises(DailyQuotaExceededError):
         await wallet.ensure_can_identify(user_id, NOW)
+
+
+async def test_the_charge_itself_refuses_a_spent_quota(
+    session_factory: async_sessionmaker[AsyncSession], account: Account,
+) -> None:
+    # Arrange: the balance is checked again under the row lock, so two requests that both passed
+    # `ensure_can_identify` with the last token cannot both be charged
+    user_id = await account()
+    for _ in range(3):
+        await _charge(session_factory, user_id, FeatureCost.IDENTIFY)
+
+    # Act & Assert
+    with pytest.raises(DailyQuotaExceededError):
+        await _charge(session_factory, user_id, FeatureCost.IDENTIFY)
+    async with _uow(session_factory) as uow:
+        quota = await uow.quotas.get(user_id)
+    assert quota is not None and quota.tokens_used_today == 3
+
+
+async def test_a_refund_frees_the_token_again(
+    session_factory: async_sessionmaker[AsyncSession], account: Account,
+) -> None:
+    # Arrange: the provider failed after the token was reserved
+    user_id = await account()
+    for _ in range(3):
+        await _charge(session_factory, user_id, FeatureCost.IDENTIFY)
+
+    # Act
+    await _refund(session_factory, user_id, FeatureCost.IDENTIFY)
+
+    # Assert
+    await TokenWallet(_uow(session_factory), CALENDAR, POLICY).ensure_can_identify(user_id, NOW)
 
 
 async def test_callers_rollback_takes_the_charge_with_it(

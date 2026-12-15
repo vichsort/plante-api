@@ -81,7 +81,7 @@ class SpeciesRegistry(ISpeciesRegistry):
             existing = await uow.species.get_by_scientific_name(scientific_name)
             if existing is not None:
                 return existing
-            return await uow.species.save(PlantSpecies.create_skeleton(
+            return await uow.species.add_if_absent(PlantSpecies.create_skeleton(
                 scientific_name=scientific_name,
                 family=family,
                 genus=genus,

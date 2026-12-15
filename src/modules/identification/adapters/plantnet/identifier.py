@@ -12,6 +12,7 @@ from src.modules.identification.domain.value_objects.confidence_score import (
 )
 from src.modules.training import IdentificationSignals, SpeciesSuggestion
 from src.shared.adapters import (
+    PROVIDER_TIMEOUT,
     parse_contract,
     parse_json_object,
     translate_provider_errors,
@@ -98,7 +99,7 @@ class PlantNetIdentifier(IPlantIdentifier):
         form = {"organs": "auto"}
         async with translate_provider_errors(
             _SERVICE, _INVALID_IMAGE_STATUSES, invalid_image_markers=_INVALID_IMAGE_MARKERS
-        ), httpx.AsyncClient() as client:
+        ), httpx.AsyncClient(timeout=PROVIDER_TIMEOUT) as client:
             r = await client.post(
                 f"{_BASE_URL}/{_PROJECT}",
                 params=params,

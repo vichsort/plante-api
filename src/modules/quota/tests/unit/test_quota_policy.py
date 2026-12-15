@@ -148,6 +148,28 @@ def test_charges_on_the_same_day_add_up() -> None:
     assert quota.tokens_used_on(TODAY) == 3
 
 
+def test_a_refund_gives_back_the_tokens_of_the_same_day() -> None:
+    # Arrange
+    quota = _standard(tokens_used_today=2)
+
+    # Act
+    quota.refund_tokens(FeatureCost.IDENTIFY, TODAY)
+
+    # Assert
+    assert quota.tokens_used_on(TODAY) == 1
+
+
+def test_a_refund_after_midnight_gives_nothing_back() -> None:
+    # Arrange: reserved yesterday, failed after midnight; today's counter is already a new one
+    quota = _standard(tokens_used_today=1, tokens_day=TODAY)
+
+    # Act
+    quota.refund_tokens(FeatureCost.IDENTIFY, TODAY - timedelta(days=1))
+
+    # Assert
+    assert quota.tokens_used_on(TODAY) == 1
+
+
 @pytest.mark.parametrize("used, can_enrich", [(0, True), (1, True), (2, False)])
 def test_diagnosis_enrichment_only_when_both_tokens_fit(used: int, can_enrich: bool) -> None:
     # Arrange: standard tem 3; diagnóstico custa 1 e o complemento do Gemini mais 1

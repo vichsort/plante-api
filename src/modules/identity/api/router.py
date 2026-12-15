@@ -12,6 +12,7 @@ from src.modules.identity.api.schemas import (
     RefreshRequest,
     RegisterRequest,
     RegisterResponse,
+    ResendVerificationRequest,
     TermsResponse,
     TokenResponse,
     UpdateLocationRequest,
@@ -40,6 +41,10 @@ from src.modules.identity.domain.use_cases.refresh_token import RefreshTokenUseC
 from src.modules.identity.domain.use_cases.register_user import (
     RegisterUserInputDTO,
     RegisterUserUseCase,
+)
+from src.modules.identity.domain.use_cases.resend_verification import (
+    ResendVerificationInputDTO,
+    ResendVerificationUseCase,
 )
 from src.modules.identity.domain.use_cases.update_location import (
     UpdateLocationFallbackInputDTO,
@@ -98,6 +103,25 @@ async def verify_email(
         raw_code=body.raw_code,
     ))
     return ApiResponse.success(MessageResponse(message="Email verified successfully."))
+
+
+@auth_router.post(
+    "/resend-verification",
+    status_code=200,
+    response_model=ApiResponse[RegisterResponse],
+    responses=error_responses(*ResendVerificationUseCase.raises),
+)
+@inject
+async def resend_verification(
+    body: ResendVerificationRequest,
+    use_case: Annotated[ResendVerificationUseCase, Depends(Provide[IdentityContainer.resend_verification_use_case])],
+) -> ApiResponse[RegisterResponse]:
+    """
+    Emails the sign-up code again (at most once a minute) and returns the account, whose
+    `user_id` goes to `/auth/verify-email`. An already verified account gets no email.
+    """
+    user = await use_case.execute(ResendVerificationInputDTO(email=body.email, password=body.password))
+    return ApiResponse.success(RegisterResponse.from_domain(user))
 
 
 @auth_router.post(

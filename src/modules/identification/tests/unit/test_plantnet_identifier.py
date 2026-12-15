@@ -155,3 +155,16 @@ def test_signals_drop_the_query_and_account_data() -> None:
     serialized = TypeAdapter(IdentificationSignals).dump_json(signals).decode()
     assert "user-photo.jpg" not in serialized
     assert "remainingIdentificationRequests" not in serialized
+
+
+async def test_waits_for_a_slow_identification_longer_than_httpx_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Arrange: httpx gives up reading after 5 s, and an identification can take longer
+    sent = respond_with(monkeypatch, httpx.Response(200, json=_MONSTERA))
+
+    # Act
+    await PlantNetIdentifier(api_key="test").identify(b"img")
+
+    # Assert
+    (request,) = sent
+    assert request.extensions["timeout"]["read"] == 30.0
+    assert request.extensions["timeout"]["connect"] == 5.0

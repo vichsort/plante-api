@@ -13,6 +13,11 @@ class IPlantSpeciesRepository(ABC):
         ...
 
     @abstractmethod
+    async def add_if_absent(self, species: PlantSpecies) -> PlantSpecies:
+        """Inserts the species, or returns the one with the same scientific name (even if registered concurrently)."""
+        ...
+
+    @abstractmethod
     async def get_by_id(self, species_id: PlantSpeciesId) -> PlantSpecies | None:
         ...
 

@@ -19,7 +19,7 @@ from src.modules.identity import IUserDirectory
 from src.modules.quota import IProviderBudget, ITokenWallet
 from src.modules.training import ITrainingRecorder
 from src.shared.adapters import CircuitBreaker, KindwiseClient
-from src.shared.domain import IImageSanitizer, IImageStorage
+from src.shared.domain import IImageSanitizer, IImageStorage, LocalCalendar
 
 
 class HealthContainer(containers.DeclarativeContainer):
@@ -35,6 +35,7 @@ class HealthContainer(containers.DeclarativeContainer):
     budget: providers.Dependency[IProviderBudget] = providers.Dependency()
     training: providers.Dependency[ITrainingRecorder] = providers.Dependency()
     plants: providers.Dependency[IPlantLookup] = providers.Dependency()
+    calendar: providers.Dependency[LocalCalendar] = providers.Dependency()
 
     unit_of_work = providers.Factory(SqlAlchemyHealthUnitOfWork, session_factory=session_factory)
 
@@ -54,8 +55,11 @@ class HealthContainer(containers.DeclarativeContainer):
         budget=budget,
         training=training,
         plants=plants,
+        calendar=calendar,
     )
-    give_feedback_use_case = providers.Factory(GiveHealthFeedbackUseCase, uow=unit_of_work, training=training)
+    give_feedback_use_case = providers.Factory(
+        GiveHealthFeedbackUseCase, uow=unit_of_work, training=training, calendar=calendar,
+    )
     get_history_use_case = providers.Factory(
         GetHealthHistoryUseCase, uow=unit_of_work, plants=plants, storage=storage,
     )

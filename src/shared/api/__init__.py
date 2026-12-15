@@ -21,9 +21,11 @@ from src.shared.api.response import (
     ApiResponse,
     MessageResponse,
 )
+from src.shared.api.uploads import MAX_IMAGE_BYTES, read_image
 
 __all__ = [
     "COMMON_ERROR_RESPONSES",
+    "MAX_IMAGE_BYTES",
     "ApiError",
     "ApiMeta",
     "ApiResponse",
@@ -39,5 +41,6 @@ __all__ = [
     "images_router",
     "install_authentication",
     "install_image_links",
+    "read_image",
     "register_exception_handlers",
 ]

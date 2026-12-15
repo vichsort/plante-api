@@ -28,7 +28,7 @@ from src.modules.training import (
     HealthSignals,
     TrainingHealthSampleId,
 )
-from src.shared.domain import ExternalServiceError, UserId
+from src.shared.domain import ExternalServiceError, PlantEError, UserId
 
 
 def make_assessment(health_probability: float = 0.1) -> HealthAssessmentResult:
@@ -69,12 +69,15 @@ def make_health_record(
 
 @dataclass
 class StubHealthAnalyzer(IHealthAnalyzer):
-    """Responde sempre `result`; guarda as imagens recebidas."""
+    """Responde `result` (ou lança `error`, como o provedor que recusa a foto); guarda as imagens recebidas."""
     result: HealthAssessmentResult = field(default_factory=make_assessment)
+    error: PlantEError | None = None
     received: list[bytes] = field(default_factory=list)
 
     async def assess_health(self, image_bytes: bytes) -> HealthAssessmentResult:
         self.received.append(image_bytes)
+        if self.error is not None:
+            raise self.error
         return self.result
 
 
