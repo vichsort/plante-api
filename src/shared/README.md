@@ -17,7 +17,7 @@ Imported by layer, never by the root nor from inside a layer (`tests/architectur
 | :--- | :--- |
 | `src.shared.domain` | `UserId`, `LocalCalendar`, `JsonValue`/`JsonObject`, `DomainEvent`, `PlantEError` and the common errors, the ports `IImageStorage`, `IImageSanitizer`, `IDomainPublisher`, `IAccessTokenVerifier` |
 | `src.shared.adapters` | `CeleryPublisher`/`TaskCall`/`EventRoute` (events → tasks), `Base`/`AuditMixin`/`enum_values` (SQLAlchemy), `build_engine`/`build_session_factory`, `RedisClient`, `LocalImageStorage`/`S3ImageStorage`, `PillowImageSanitizer`, `CircuitBreaker`, `GeminiClient`, `KindwiseClient`, `translate_provider_errors` and the providers' JSON parsing |
-| `src.shared.api` | `ApiResponse`/`MessageResponse`, `register_exception_handlers`, `error_responses`/`COMMON_ERROR_RESPONSES`, `CurrentUserId`/`install_authentication`, `images_router`/`install_image_links` (the local storage's links), the middlewares (correlation, audit, rate limit, security headers) |
+| `src.shared.api` | `ApiResponse`/`MessageResponse`, `register_exception_handlers`, `error_responses`/`COMMON_ERROR_RESPONSES`, `CurrentUserId`/`install_authentication`, `images_router`/`install_image_links` (the local storage's links), the middlewares (correlation, audit, rate limit, security headers) and `install_cors` |
 | `src.shared.workers` | `run_async` (a Celery task that calls async code) and `on_task_loop_end` (cleanup at the end of a task, inside its loop) |
 
 A module's domain may only use `src.shared.domain` (import-linter keeps frameworks out of the
@@ -67,6 +67,10 @@ domain, indirect imports included).
   token's owner or `None` (an invalid token counts by IP): `IAccessTokenVerifier.owner_of`,
   connected in `src/main.py`. The sensitive and anonymous routes are still a list of paths in the
   middleware; if it grows, each module will provide its own through the composition.
+- **CORS with exact origins and no cookies** (`CORS_ORIGINS`, off by default). The token goes in the
+  `Authorization` header, so credentials stay off, and a wildcard is refused on startup. It is the
+  outermost middleware, and a 500 is answered just inside it: otherwise the browser hides a 429 or
+  a 500 from the site as a network failure.
 - **`UserNotFoundError` lives with `UserId`.** Every module keeps user IDs, and a base module
   (e.g. quota) may find out the account is gone without being allowed to import identity.
 - **`LocalCalendar` (which day it is for the user)** serves watering (garden) and the daily quota

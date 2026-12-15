@@ -8,6 +8,7 @@ from src.shared.api.middleware import (
     CorrelationIdMiddleware,
     RateLimitMiddleware,
     SecurityHeadersMiddleware,
+    install_cors,
 )
 from src.shared.api.middleware.rate_limit import WindowCounter
 from src.shared.api.openapi import (
@@ -40,6 +41,7 @@ __all__ = [
     "error_responses",
     "images_router",
     "install_authentication",
+    "install_cors",
     "install_image_links",
     "read_image",
     "register_exception_handlers",

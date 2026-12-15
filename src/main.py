@@ -20,6 +20,7 @@ from src.shared.api import (
     SecurityHeadersMiddleware,
     images_router,
     install_authentication,
+    install_cors,
     install_image_links,
     register_exception_handlers,
 )
@@ -73,6 +74,8 @@ def create_app(container: Container | None = None) -> FastAPI:
     )
     app.add_middleware(AuditMiddleware)
     app.add_middleware(CorrelationIdMiddleware)
+    if origins := container.settings().cors_origin_list:
+        install_cors(app, origins)
 
     register_exception_handlers(app)
 

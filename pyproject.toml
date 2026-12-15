@@ -115,6 +115,7 @@ module = [
     "src.shared.api.authentication",  # `app.state` do Starlette é Any (o verificador sai conferido por isinstance)
     "src.shared.api.images",  # same as authentication (the storage comes out checked by isinstance), plus the route decorator
     "src.shared.api.middleware.audit",
+    "src.shared.api.middleware.cors",  # Starlette types the 500 handler as returning Any
     "src.bootstrap.probes",
     "src.main",
     # Composição: containers do dependency_injector e pydantic-settings

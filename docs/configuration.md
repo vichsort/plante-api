@@ -40,5 +40,6 @@ has every variable with a comment, and `src/bootstrap/settings.py` has the defau
 | `PROVIDER_DAILY_LIMIT` | `30` | Identifications plus diagnoses per local day, for the whole service (1 Kindwise credit each) |
 | **App** | | |
 | `LOCAL_TIMEZONE` | `America/Sao_Paulo` | The local day: watering, streaks, daily quota and the cron |
+| `CORS_ORIGINS` | empty | Sites whose pages may call the API from the browser: exact origins, separated by commas (`https://planteai.org,https://www.planteai.org`). Empty when the site and the API share a domain |
 | `DEBUG` | `false` | |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | Read by uvicorn, not by the app: the proxy addresses allowed to send `X-Forwarded-For`. Without it, the rate limit sees every client as the proxy |
