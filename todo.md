@@ -20,10 +20,10 @@ pouquíssimas requisições por mês; AWS no futuro; possível projeto de pesqui
   - `/health/*` só na rede interna;
   - `FORWARDED_ALLOW_IPS` com o IP do proxy (ou do `cloudflared`). Errado, o rate limit vê todo
     mundo com o IP do proxy, e um usuário bloqueia todos.
-- [ ] **Backup:** nada copia o banco nem a pasta de imagens. Ali tem dado pessoal (e-mails, fotos) e
-  o dataset de treino inteiro; um disco do PC velho que morre leva tudo. Proposta: `restic` uma vez
-  por dia (`pg_dump` + pasta), criptografado antes de sair da máquina, para um bucket R2 só de
-  backup. Falta o ok do usuário.
+- [ ] **Ligar o backup** (passo a passo em `docs/deployment.md`, seção Backup): criar a chave do
+  `age` e guardar a privada no gerenciador de senhas, criar o bucket e o token no R2, o aviso no
+  healthchecks.io, rodar um backup e restaurar num ambiente de teste. Os 10 GB grátis do R2 são da
+  conta toda (somam com os outros projetos).
 - [ ] **Validar com as chaves reais:**
   - testes de contrato (`docs/development.md`, ~2 créditos do Kindwise);
   - um `/identify` real com o armazenamento escolhido, incluindo a cópia de treino e abrir o
