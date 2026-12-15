@@ -16,6 +16,7 @@ import structlog
 
 from src.bootstrap.connections import close_connections
 from src.bootstrap.container import Container
+from src.bootstrap.log_config import configure_logging
 from src.modules.quota import MAX_GRANT_DAYS, GrantExtendedQuotaInputDTO
 from src.shared.domain import UserNotFoundError
 
@@ -58,6 +59,7 @@ async def run(container: Container, argv: Sequence[str]) -> str:
 
 def main(argv: Sequence[str] | None = None) -> int:
     container = Container()
+    configure_logging(container.settings())
 
     async def _run_and_close() -> str:
         try:

@@ -1,6 +1,7 @@
 import inspect
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from importlib.metadata import version
 
 import structlog
 from fastapi import FastAPI
@@ -8,6 +9,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 
 from src.bootstrap.connections import close_connections
 from src.bootstrap.container import Container
+from src.bootstrap.log_config import configure_logging
 from src.bootstrap.settings import check_startup_settings
 from src.bootstrap.wiring import wire
 from src.shared.adapters import CircuitBreaker
@@ -19,6 +21,7 @@ from src.shared.api import (
     SecurityHeadersMiddleware,
     images_router,
     install_authentication,
+    install_cors,
     install_image_links,
     register_exception_handlers,
 )
@@ -44,14 +47,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     log.info("plante.shutdown")
 
 
-def create_app() -> FastAPI:
-    container = Container()
+def create_app(container: Container | None = None) -> FastAPI:
+    if container is None:
+        container = Container()
     wire(container)
 
     app = FastAPI(
         title="PlantE API",
         description="Sistema de identificação e gestão botânica",
-        version="0.0.0",
+        version=version("plante-api"),  # the one in pyproject.toml
         lifespan=lifespan,
     )
 
@@ -71,6 +75,8 @@ def create_app() -> FastAPI:
     )
     app.add_middleware(AuditMiddleware)
     app.add_middleware(CorrelationIdMiddleware)
+    if origins := container.settings().cors_origin_list:
+        install_cors(app, origins)
 
     register_exception_handlers(app)
 
@@ -89,3 +95,5 @@ def create_app() -> FastAPI:
     return app
 
 app = create_app()
+# Here and not in `create_app`: it is the process's configuration, and tests build other apps
+configure_logging(app.state.container.settings())

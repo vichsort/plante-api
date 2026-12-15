@@ -8,8 +8,8 @@ machine with `uv run`.
 ## Workers
 
 ```bash
-uv run celery -A src.workers worker --loglevel=info   # tasks (verification emails)
-uv run celery -A src.workers beat --loglevel=info     # scheduled tasks (streaks); one instance only
+uv run celery -A src.workers worker   # tasks (verification emails)
+uv run celery -A src.workers beat     # scheduled tasks (streaks); one instance only
 ```
 
 With `EMAIL_BACKEND=log` (the default), verification codes are written to the worker's log.

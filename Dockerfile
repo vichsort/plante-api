@@ -37,13 +37,15 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1
 
+# The only folders the app writes to: the photos (STORAGE_LOCAL_ROOT) and beat's schedule file. A named
+# volume mounted on them starts with this owner.
+RUN mkdir -p /app/data/images /app/data/beat && chown -R plante:plante /app/data
+
 USER plante
 
 EXPOSE 8000
 
-# Comando padrão: API
-# Para workers, sobrescreva no docker-compose de produção:
-#   command: celery -A src.workers worker --loglevel=info
-#   command: celery -A src.workers beat --loglevel=info   (tarefas agendadas, uma instância só)
-# --proxy-headers só confia nos IPs de $FORWARDED_ALLOW_IPS (padrão 127.0.0.1)
+# Default command: the API. docker-compose.prod.yaml runs the worker, the scheduler and the
+# migrations from this same image.
+# --proxy-headers only trusts the addresses in $FORWARDED_ALLOW_IPS (127.0.0.1 by default)
 CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]

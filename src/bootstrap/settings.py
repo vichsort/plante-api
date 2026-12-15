@@ -2,6 +2,7 @@ from functools import lru_cache
 from typing import Literal
 
 import structlog
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 log = structlog.stdlib.get_logger()
@@ -17,6 +18,19 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         case_sensitive=False,
     )
+
+    @field_validator("cors_origins")
+    @classmethod
+    def _refuse_wildcard_origin(cls, value: str) -> str:
+        if "*" in value:
+            raise ValueError("CORS_ORIGINS takes exact origins (https://example.org), no wildcard")
+        return value
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        """Without the trailing slash: browsers never send it, so it would match nothing."""
+        origins = (origin.strip().rstrip("/") for origin in self.cors_origins.split(","))
+        return [origin for origin in origins if origin]
 
     # Banco
     db_host: str = "localhost"
@@ -105,6 +119,13 @@ class Settings(BaseSettings):
 
     # App
     debug: bool = False
+    # `json` is one object per line, for production; `console` is for people. The level holds for the
+    # app, uvicorn and Celery; the other libraries only log warnings and above
+    log_format: Literal["console", "json"] = "console"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    # Sites whose pages may call the API from the browser, separated by commas; empty when the site
+    # and the API share a domain
+    cors_origins: str = ""
     # Dia local (rega, sequência, cota diária de tokens, cron): nome IANA do fuso
     local_timezone: str = "America/Sao_Paulo"
     consensus_enabled: bool = True

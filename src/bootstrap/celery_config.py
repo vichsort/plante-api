@@ -3,8 +3,14 @@ import uuid
 import structlog
 from celery import Celery, Task
 from celery.schedules import crontab
-from celery.signals import before_task_publish, task_postrun, task_prerun
+from celery.signals import (
+    before_task_publish,
+    setup_logging,
+    task_postrun,
+    task_prerun,
+)
 
+from src.bootstrap.log_config import configure_logging
 from src.bootstrap.settings import get_settings
 
 # Mesma URL do `RedisClient`: `REDIS_ENDPOINT` é só o host (antes o broker aceitava também uma
@@ -36,6 +42,13 @@ celery_app.conf.beat_schedule = {
         "schedule": crontab(hour=3, minute=0),
     },
 }
+
+
+@setup_logging.connect
+def _configure_logging(**_: object) -> None:
+    # Answering this signal turns Celery's own logging setup off (`--loglevel` included)
+    configure_logging(get_settings())
+
 
 # Correlation ID: a task herda o ID da requisição que a publicou. O nome evita `correlation_id`,
 # que o Celery já usa como ID da própria task.

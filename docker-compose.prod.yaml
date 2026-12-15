@@ -1,0 +1,126 @@
+# The whole service on one server: database, Redis, migrations, API, worker and scheduler.
+# The reverse proxy is not here (docs/deployment.md).
+#
+#   docker compose -f docker-compose.prod.yaml up -d --build
+#
+# Secrets and settings come from `.env`. Its DB_HOST, REDIS_ENDPOINT, LOG_FORMAT and
+# STORAGE_LOCAL_ROOT are ignored: the values below win.
+
+name: plante
+
+x-app: &app
+  image: plante-api
+  build: .
+  restart: unless-stopped
+  env_file: .env
+  environment: &app-environment
+    DB_HOST: db
+    DB_PORT: 5432
+    REDIS_ENDPOINT: redis
+    REDIS_PORT: 6379
+    LOG_FORMAT: json
+    STORAGE_LOCAL_ROOT: /app/data/images
+  volumes:
+    - images:/app/data/images
+  logging: &logging
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "5"
+  depends_on: &after-migrations
+    migrate:
+      condition: service_completed_successfully
+    redis:
+      condition: service_healthy
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER:?}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?}
+      POSTGRES_DB: ${DB_NAME:?}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging: *logging
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # It holds the sessions, the daily caps and the task queue, not only a cache: kept on disk, and
+    # never evicted to make room (a full Redis refuses writes instead)
+    command:
+      - redis-server
+      - --requirepass
+      - ${REDIS_PASSWORD:?}
+      - --appendonly
+      - "yes"
+      - --maxmemory
+      - 256mb
+      - --maxmemory-policy
+      - noeviction
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?}
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging: *logging
+
+  # Runs once, before the others start; if it fails, they do not start
+  migrate:
+    <<: *app
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    volumes: []
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    # Only the server itself reaches it: the proxy is what faces the internet
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/liveness', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+  worker:
+    <<: *app
+    command: ["celery", "--quiet", "-A", "src.workers", "worker", "--concurrency=2"]
+
+  # One instance only: two would run every scheduled task twice
+  beat:
+    <<: *app
+    command:
+      - celery
+      - --quiet
+      - -A
+      - src.workers
+      - beat
+      - --schedule=/app/data/beat/celerybeat-schedule
+    volumes:
+      - beat:/app/data/beat
+
+volumes:
+  postgres:
+  redis:
+  images:
+  beat:

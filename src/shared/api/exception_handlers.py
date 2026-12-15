@@ -50,6 +50,10 @@ def _from_framework(exc: StarletteHTTPException) -> PlantEError:
     return InternalError()
 
 
+async def handle_unexpected_error(request: Request, exc: Exception) -> Response:
+    return _error_response(InternalError())
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     """Registra todos os handlers na instância do FastAPI."""
 
@@ -68,6 +72,4 @@ def register_exception_handlers(app: FastAPI) -> None:
         details: JsonObject = {"errors": [{"loc": list(i.loc), "msg": i.msg, "type": i.type} for i in issues]}
         return _error_response(InvalidRequestError(details=details))
 
-    @app.exception_handler(Exception)
-    async def handle_unexpected_error(request: Request, exc: Exception) -> Response:
-        return _error_response(InternalError())
+    app.add_exception_handler(Exception, handle_unexpected_error)
