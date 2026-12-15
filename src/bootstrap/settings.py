@@ -119,6 +119,10 @@ class Settings(BaseSettings):
 
     # App
     debug: bool = False
+    # `json` is one object per line, for production; `console` is for people. The level holds for the
+    # app, uvicorn and Celery; the other libraries only log warnings and above
+    log_format: Literal["console", "json"] = "console"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     # Sites whose pages may call the API from the browser, separated by commas; empty when the site
     # and the API share a domain
     cors_origins: str = ""

@@ -8,8 +8,8 @@ Variables are described in [configuration.md](configuration.md).
 One image (`Dockerfile`) runs everything:
 
 - the API (default command: `uvicorn src.main:app --proxy-headers`);
-- the worker: `celery -A src.workers worker --loglevel=info`;
-- the scheduler: `celery -A src.workers beat --loglevel=info`, **one instance only**.
+- the worker: `celery -A src.workers worker`;
+- the scheduler: `celery -A src.workers beat`, **one instance only**.
 
 Before starting a new version, run the migrations: `alembic upgrade head`. Nothing runs them on
 its own yet (a deploy step or a one-off service in the compose file).
@@ -17,6 +17,19 @@ its own yet (a deploy step or a one-off service in the compose file).
 Known gap: the image runs as the `plante` user, which cannot write to `/app`. With local storage,
 mount the images folder as a volume that user owns, and point beat's schedule file somewhere
 writable (`--schedule /path/celerybeat-schedule`).
+
+## Logs
+
+Set `LOG_FORMAT=json`. Every process writes to stderr, one object per line, with `event`, `level`,
+`logger`, `timestamp` and, inside a request or a task, `correlation_id` (the same one the client
+gets in `X-Correlation-ID`, and the same from a request to the tasks it starts).
+
+Events worth an alert: `provider.misconfigured` (a key was refused), `quota.refund_failed`,
+`event.publish_failed`, `account.photos_not_deleted` (files to remove by hand) and
+`api.request_failed`.
+
+Only the app, uvicorn and Celery log below `WARNING` (`src/bootstrap/log_config.py`). Keep it that
+way: httpx logs every URL at `INFO`, and PlantNet takes its key in the URL.
 
 ## Reverse proxy
 

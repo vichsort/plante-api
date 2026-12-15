@@ -9,6 +9,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 
 from src.bootstrap.connections import close_connections
 from src.bootstrap.container import Container
+from src.bootstrap.log_config import configure_logging
 from src.bootstrap.settings import check_startup_settings
 from src.bootstrap.wiring import wire
 from src.shared.adapters import CircuitBreaker
@@ -94,3 +95,5 @@ def create_app(container: Container | None = None) -> FastAPI:
     return app
 
 app = create_app()
+# Here and not in `create_app`: it is the process's configuration, and tests build other apps
+configure_logging(app.state.container.settings())

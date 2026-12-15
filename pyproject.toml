@@ -125,6 +125,7 @@ module = [
     "src.bootstrap.connections",  # fecha o que os providers devolvem (Any)
     "src.bootstrap.quota_admin",  # chama os providers (Any) para o comando do mantenedor
     "src.bootstrap.settings",
+    "src.bootstrap.log_config",  # structlog types its event dicts with Any
     "src.bootstrap.models",  # metadata do SQLAlchemy
 ]
 disallow_any_expr = false
