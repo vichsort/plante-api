@@ -14,24 +14,6 @@ pouquíssimas requisições por mês; AWS no futuro; possível projeto de pesqui
 
 ### Problemas
 
-- [ ] **CORS ausente.** A API não tem `CORSMiddleware`. Se o site chamar a API pelo navegador a
-  partir de outra origem (ex.: `planteai.org` → `api.planteai.org`), o navegador bloqueia toda
-  requisição, inclusive o cadastro. Duas saídas:
-  - `CORSMiddleware` com a origem do site numa variável (ex.: `CORS_ORIGINS`), sem `*` (o token
-    vai no header `Authorization`, então não precisa de `allow_credentials`);
-  - ou servir site e API sob o mesmo domínio pelo proxy (ex.: `planteai.org/api/*`), sem CORS.
-- [ ] **Versão:** `pyproject.toml` está em `0.1.3` e o OpenAPI em `0.0.0` (`src/main.py`). Subir
-  para `0.2.0` no release, de preferência lendo a versão do pacote em vez de repetir o número.
-- [ ] **Docker sem permissão de escrita:** a imagem roda como `plante`, que não escreve em `/app`.
-  Quebra o armazenamento local (`/app/data/images`) e o arquivo de agenda do beat
-  (`celerybeat-schedule`, no diretório de trabalho). Volume com o dono certo e `--schedule`
-  apontando para uma pasta gravável.
-- [ ] **Migrations em produção:** nada roda `alembic upgrade head`. Um passo do deploy ou um serviço
-  de uma vez só no compose, antes da API subir.
-- [ ] **Logs sem configuração:** `structlog.configure` nunca é chamado, então os logs saem no
-  formato padrão (texto, não JSON) e sem filtro de nível. Configurar na composição (API e workers),
-  JSON em produção. Sem isso, os logs de que o código depende (`provider.misconfigured`,
-  `quota.refund_failed`, `account.photos_not_deleted`…) ficam difíceis de achar.
 - [ ] **Proxy reverso** (Caddy/nginx ou o Tunnel):
   - limite do corpo (~16 MB): a API recusa foto acima de 15 MB, mas só depois de o Starlette gravar
     o corpo inteiro em disco; só o proxy corta antes;
@@ -39,8 +21,9 @@ pouquíssimas requisições por mês; AWS no futuro; possível projeto de pesqui
   - `FORWARDED_ALLOW_IPS` com o IP do proxy (ou do `cloudflared`). Errado, o rate limit vê todo
     mundo com o IP do proxy, e um usuário bloqueia todos.
 - [ ] **Backup:** nada copia o banco nem a pasta de imagens. Ali tem dado pessoal (e-mails, fotos) e
-  o dataset de treino inteiro; um disco do PC velho que morre leva tudo. Backup diário do
-  `pg_dump` e da pasta, para fora da máquina.
+  o dataset de treino inteiro; um disco do PC velho que morre leva tudo. Proposta: `restic` uma vez
+  por dia (`pg_dump` + pasta), criptografado antes de sair da máquina, para um bucket R2 só de
+  backup. Falta o ok do usuário.
 - [ ] **Validar com as chaves reais:**
   - testes de contrato (`docs/development.md`, ~2 créditos do Kindwise);
   - um `/identify` real com o armazenamento escolhido, incluindo a cópia de treino e abrir o
@@ -50,12 +33,14 @@ pouquíssimas requisições por mês; AWS no futuro; possível projeto de pesqui
 - [ ] **Configuração ainda não decidida** (passo a passo em `docs/deployment.md`):
   - armazenamento: `local` ou R2;
   - e-mail: publicar sem provedor (`EMAIL_VERIFICATION_REQUIRED=false`) ou ligar um (Resend,
-    Brevo). Sem e-mail não existe "esqueci a senha": quem esquecer perde a conta;
+    Brevo). "Esqueci a senha" fica fora do MVP: quem esquecer perde a conta;
+  - CORS: `CORS_ORIGINS` com o endereço do site, se ele chamar a API de outra origem;
   - captcha: criar o widget do Turnstile;
   - termos: escrever o texto e publicar no site (posso rascunhar para revisão);
   - créditos do Kindwise: a chave tem 10 identificações por mês. Comprar créditos (menor pacote
     ~€50 / 1000) e escolher `PROVIDER_DAILY_LIMIT` de acordo.
-- [ ] **Release `v0.2.0`** (`develop` → `main`): ok do usuário de que está "redondinho".
+- [ ] **Release `v0.2.0`** (`develop` → `main`): ok do usuário de que está "redondinho". Subir a
+  versão no `pyproject.toml` (o único lugar; `uv lock` atualiza o lock).
 
 ### Recomendações
 
@@ -79,8 +64,6 @@ pouquíssimas requisições por mês; AWS no futuro; possível projeto de pesqui
 
 - [ ] **Teste de contrato do health:** o identification tem (`tests/contract/test_providers.py`);
   falta um para a avaliação de saúde do Kindwise.
-- [ ] **Dependências sem uso:** `celery-pool-asyncio`, `aiofiles` e `tenacity` (tirar também da
-  lista do import-linter).
 - [ ] **`is_first_plant=False` fixo** no `PlantIdentifiedEvent` (`identify_plant.py`). Ninguém
   consome o evento hoje; calcular de verdade ou tirar o campo quando as conquistas chegarem.
 - [ ] **Imagem de referência `user_confirmed` e a exclusão de conta:** a FK `user_id` é `SET NULL`,
@@ -92,13 +75,14 @@ pouquíssimas requisições por mês; AWS no futuro; possível projeto de pesqui
 
 - [ ] **Inglês em tudo** até a `v1.0.0`: os docs já estão; faltam comentários e docstrings. Aos
   poucos, texto novo já sai em inglês.
-- [ ] **Análise profunda pela metade** (decidir depois da `v0.2.0`):
+- [ ] **Análise profunda pela metade** (fora do MVP; decidir depois da `v0.2.0`):
   `ISpeciesEnricher.enrich_nutritional`, `PlantNutritional` (e o repositório) e
   `IHealthEnricher.analyze_disease` existem sem uso. Sugestão: tirar a parte nutricional/medicinal.
   Se a feature entrar (rota, use case no módulo da tela, cobrança), regra proposta:
   `PlantSpecies.apply_enrichment` só preenche campos vazios (o Gemini nunca sobrescreve dado dos
   provedores); nomes populares unidos, provedores primeiro; falha → `FAILED` e sem cobrança.
-- [ ] **Conquistas:** regra de concessão (consumir os eventos que hoje ninguém consome).
+- [ ] **Conquistas** (fora do MVP): regra de concessão (consumir os eventos que hoje ninguém
+  consome).
 
 ## 3. Dataset e provedores
 
@@ -155,7 +139,7 @@ no ar, não deixa ninguém usar. Quem contribui quase sempre usou antes.
 - [ ] **Página de transparência** (doações entram, custos saem, a meta coletiva), como em
   `docs/decisions/funding-and-quota.md`.
 - [ ] **Portas de entrada para contribuir:** 3 ou 4 issues `good first issue` bem descritas (ex.:
-  teste de contrato do health, configurar o structlog, tirar as dependências sem uso) e um
+  teste de contrato do health, traduzir comentários para inglês) e um
   `CONTRIBUTING.md` curto apontando para `docs/development.md` e o `ARCHITECTURE.md`.
 - [ ] **Divulgar o desenho:** um post sobre o dataset anônimo por construção (separação na
   gravação, o que nunca entra, modelo de ameaça) em Python Brasil, dev.to ou similar; proposta de
